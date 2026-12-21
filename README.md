@@ -19,6 +19,13 @@ The house, furniture, trees, vehicles, residents, aircraft, mountains and beach 
 
 Deploy the **whole `dist/` directory**, including `models/iss-igoal.glb` and `images/`. The NASA asset is intentionally not embedded in the initial HTML.
 
+## Black lines, splash, ambient light & fidelity pass
+
+- **Black lines removed at the source.** The edge-AO texture that darkened every UV-island border (and repeated as a dark grid every 2.4 m on walls) is no longer applied to walls or furniture; shadow bias/normal-bias now clear shadow-acne striping on the wide sun shadow camera; the raised dark pool-lane cords are now flush markings under the surface; door routed panels are rounded and nearly flush instead of sharp proud boxes; wood/floor photo UVs are offset half a tile so mirror-tile seams no longer cross door faces; and window/door trim is warm bronze-brown instead of near-black.
+- **Ambient lighting rebuilt.** Ceiling coves are a single soft perimeter-glow plane per room (no overlapping, hard-edged diagonal bands), wall washes are additive and correctly oriented on all four walls, cove point lights hang lower so they no longer burn a hotspot into the ceiling, and the flat ambient/PMREM fill is turned down (especially at night, where the lamps now carry the rooms instead of a daylight-blue environment wash). Six nearest practicals are lit in High fidelity instead of four.
+- **Splashes look and sound like real water.** Wading splashes now throw three physically distinct particle kinds — ballistic droplets under full gravity, draggy expanding mist, and fine crown flecks — fanned in the direction of travel, with droplet sprites (specular glint + refracted rim) sized in world units. The ocean-shader splash ring is wobbled by angle and eroded by turbulence so it churns instead of drawing a perfect circle. The splash sound is resynthesized in real order on white+brown noise: displacement thump, surface-break transient, fluttered turbulent rush, spray hiss, individual filtered-noise droplet pings in separate stereo positions, and delayed fall-back bloops/drips — no more sine "plinks."
+- **High fidelity by default, never auto-switched.** Explorer, app and engine all default to High fidelity, and the frame-rate sampler no longer downgrades quality, render scale or shading mid-walk. Quality changes only when you change it in Scene settings. Verify with `scripts/verify-fixes.mjs`.
+
 Verification:
 
 ```sh

@@ -141,10 +141,11 @@ export class TourEngine {
   /** Internal render scale (dynamic resolution); the composite always fills the canvas. */
   private renderScale = 1;
   private scaleCooldown = 0;
-  private slowSamples = 0;
   private bufferW = 1;
   private bufferH = 1;
-  private highQuality = false;
+  // High fidelity by default, and it stays there: the frame loop never
+  // changes quality on its own (see the FPS sampler below).
+  private highQuality = true;
   private sampleAt = 0;
   private samples = 0;
   private drawFps = 0;
@@ -459,7 +460,7 @@ export class TourEngine {
 
     this.built = buildWorld(this.renderer,this.softwareGL);
     if(this.softwareGL)this.stillView=new StillViewCache(this.built.scene);
-    this.built.setQuality(false);
+    this.built.setQuality(true);
     this.handleResize();
     this.ro = new ResizeObserver(this.handleResize);
     this.ro.observe(this.container);
@@ -833,7 +834,10 @@ export class TourEngine {
   /** Agitate the water manually as well as with each walking stride. */
   splashWater() {
     if (this.tabletOpen || this.telescopeOpen || this.beachSeated) return false;
-    return this.built.beach.splash(this.player.x, this.player.z, 1.35);
+    const p = this.player;
+    const vx = Math.abs(p.vx) > 0.05 ? p.vx : -Math.sin(p.yaw);
+    const vz = Math.abs(p.vz) > 0.05 ? p.vz : -Math.cos(p.yaw);
+    return this.built.beach.splash(p.x, p.z, 1.35, 0, vx, vz);
   }
 
   /** Pack a complete little castle on dry sand just ahead of the visitor. */
@@ -1148,25 +1152,17 @@ export class TourEngine {
     this.samples++;
     if (sampledNow-this.sampleAt>1400) {
       this.drawFps = Math.round(this.samples*1000/(sampledNow-this.sampleAt));
-      // Dynamic resolution: trade internal scene resolution for a steady frame
-      // rate, stepping down quickly under load and recovering slowly.
-      if (this.volumetric?.active && this.mode === "fpv") {
+      // Quality NEVER changes on its own. The old loop silently stepped
+      // High fidelity down to Adaptive (and later to low-power shading)
+      // whenever the frame rate dipped; the user now keeps exactly the
+      // tier they chose. The only automatic adjustment left is inside
+      // Adaptive itself — stepping its internal resolution up/down is
+      // literally what that tier means — and even that never touches
+      // High fidelity.
+      if (!this.highQuality && this.volumetric?.active && this.mode === "fpv") {
         if (this.scaleCooldown > 0) this.scaleCooldown--;
         else if (this.drawFps < 34) { this.setRenderScale(this.renderScale - (this.drawFps < 22 ? 0.15 : 0.1)); this.scaleCooldown = 1; }
         else if (this.drawFps > 56 && this.renderScale < 1) { this.setRenderScale(this.renderScale + 0.05); this.scaleCooldown = 2; }
-      }
-      if (this.highQuality && this.drawFps < 26 && (this.renderScale <= 0.85 || !this.volumetric?.active)) {
-        // High fidelity cannot hold a smooth rate here: step down to adaptive.
-        if (++this.slowSamples >= 2) {
-          this.slowSamples = 0;
-          this.setQuality(false);
-          this.cb.onQualityChanged?.(false);
-          this.cb.onToast?.("Switched to adaptive quality for smoother motion");
-        }
-      } else this.slowSamples = 0;
-      if (!this.highQuality && this.drawFps < 24 && this.renderScale <= 0.8) {
-        // Already at the lowest scale: reduce shader and geometry work too.
-        this.built.limitShading();
       }
       this.samples=0;this.sampleAt=sampledNow;
     }
@@ -1299,7 +1295,7 @@ export class TourEngine {
         const snowy = outdoor && this.built.snow.snowAt(p.x, p.feetY, p.z);
         const onSand = outdoor && this.built.beach.sandAt(p.x, p.feetY, p.z);
         if (onSand) this.built.beach.footstep(p.x, p.feetY, p.z, p.yaw, mark % 2 === 0 ? -1 : 1);
-        if (wading) this.built.beach.splash(p.x, p.z, run ? 1.15 : .78, (mark % 2 === 0 ? -1 : 1) * .18);
+        if (wading) this.built.beach.splash(p.x, p.z, run ? 1.15 : .78, (mark % 2 === 0 ? -1 : 1) * .18, p.vx, p.vz);
         if (!wading) this.cb.onStep?.(run, onStairs ? "stairs" : snowy ? "snow" : onSand ? "sand" : outdoor ? "outdoor" : "indoor");
       }
     }

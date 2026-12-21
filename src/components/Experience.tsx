@@ -369,7 +369,7 @@ export default function Experience({ onOpenPlans, startAt, onAutoStartConsumed, 
         engine = new TourEngine(host, {
           onContextLost: () => {
             if(cancelled)return;
-            setError('The browser released its graphics context. Return to the explorer and restart in Adaptive quality.');
+            setError('The browser released its graphics context. Return to the explorer and restart the walkthrough.');
             audioRef.current?.dispose();
           },
           onReady: () => {
@@ -425,7 +425,9 @@ export default function Experience({ onOpenPlans, startAt, onAutoStartConsumed, 
           onTablet: () => { if (!cancelled) openTablet(); },
         });
         engineRef.current = engine;
-        if (initialSettings.quality === 'high') engine.setQuality(true);
+        // High fidelity unless the user explicitly chose Adaptive in the
+        // explorer. There is no automatic switching after this point.
+        engine.setQuality(initialSettings.quality !== 'adaptive');
         engine.setRayTracing(initialSettings.rays);
         engine.setTimeOfDay(initialSettings.mode);
         const firstStop = STOPS.find(s=>s.id===startAt);

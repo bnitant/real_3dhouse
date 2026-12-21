@@ -8,7 +8,9 @@ import WorldExplorer, {
 const Experience = lazy(() => import("./components/Experience"));
 const Plans = lazy(() => import("./components/PlansView"));
 const defaultSettings: WalkSettings = {
-  quality: "adaptive",
+  // High fidelity by default; quality only ever changes when the user
+  // picks it in Scene settings (never automatically mid-walkthrough).
+  quality: "high",
   rays: true,
   mode: "afternoon",
   muted: false,

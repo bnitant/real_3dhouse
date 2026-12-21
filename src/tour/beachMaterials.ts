@@ -169,19 +169,35 @@ export function makeOceanMaterial() {
         float bio=(foam*.8+crest*.25+impact)*uNight;
         float splashGlow=0.;
         float splashFoam=0.;
+        float splashGlint=0.;
         for(int i=0;i<12;i++){
           float age=uTime-uSplashes[i].z;
           if(age>=0.&&age<3.2){
-            float radius=age*.92+.055;
-            float r=length(vCoast-uSplashes[i].xy);
+            vec2 rel=vCoast-uSplashes[i].xy;
+            float r=length(rel);
+            float seed=fract(sin(uSplashes[i].z*12.9898)*43758.5453)*17.0;
+            // Wobble the radius by angle so the ring is a churned, broken
+            // water edge — never the perfect drawn circle it was before.
+            float ang=atan(rel.y,rel.x);
+            float wobble=1.+.17*sin(ang*3.+seed)+.11*sin(ang*7.-seed*1.7)+.06*sin(ang*13.+seed*2.3);
+            float radius=(age*.92+.055)*wobble;
+            // Erode the foam with the turbulence field sampled around the
+            // splash centre: lace gaps, streaks and ragged patches.
+            float lace=texture2D(uTurbulence,rel*.85+vec2(seed*.061,seed*.043)).b;
+            float lace2=texture2D(uTurbulence,rel*2.1-vec2(seed*.031)).r;
+            float ragged=smoothstep(.18,.72,lace*.65+lace2*.35);
             float ring=exp(-pow((r-radius)/(.075+age*.055),2.));
             float inner=exp(-pow((r-radius*.62)/.22,2.));
+            float churn=exp(-r*2.6)*exp(-age*2.2)*(0.45+0.55*ragged);
             float core=exp(-r*3.2)*exp(-age*2.4);
             float strength=uSplashes[i].w;
-            splashFoam+=(ring*.78+inner*.22+core*.35)*exp(-age*.9)*strength;
-            splashGlow+=(ring*.65+core)*exp(-age*1.1)*strength;
+            splashFoam+=(ring*.78*ragged+inner*.22*ragged+churn*.5+core*.35)*exp(-age*.9)*strength;
+            splashGlow+=(ring*.65*ragged+core)*exp(-age*1.1)*strength;
+            // Bright water sheet catching the sun on the leading edge.
+            splashGlint+=ring*exp(-age*1.6)*strength;
           }
         }
+        water+=uSun*splashGlint*.35*(1.-uNight*.85);
         float activeFoam=clamp(splashFoam,0.,.76);
         water=mix(water,vec3(.76,.9,.91),activeFoam*.82);
         float sparkle=pow(b.a,6.)*1.3;

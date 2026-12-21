@@ -73,16 +73,16 @@ const PRESETS: Record<DayMode, Preset> = {
     keyPos: [24, 6.5, 11],
     hemiSky: 0xbcd8f5,
     hemiGround: 0x8d7b65,
-    hemiIntensity: 0.95,
+    hemiIntensity: 0.82,
     rim: 0xcfe2ff,
-    rimIntensity: 0.34,
+    rimIntensity: 0.3,
     bounce: 0xffe4bd,
-    bounceIntensity: 0.26,
+    bounceIntensity: 0.32,
     fog: 0xdfe3d3,
     fogNear: 70,
     fogFar: 178,
     exposure: 1.02,
-    env: 0.88,
+    env: 0.58,
     lamps: 0.55,
     sign: 0.18,
   },
@@ -93,37 +93,40 @@ const PRESETS: Record<DayMode, Preset> = {
     keyPos: [-25, 5.5, -8],
     hemiSky: 0x9db4d8,
     hemiGround: 0x7a6248,
-    hemiIntensity: 0.62,
+    hemiIntensity: 0.72,
     rim: 0x8fb0e8,
     rimIntensity: 0.28,
     bounce: 0xffc98f,
-    bounceIntensity: 0.22,
+    bounceIntensity: 0.26,
     fog: 0xe8b98a,
     fogNear: 48,
     fogFar: 138,
-    exposure: 1.12,
-    env: 0.62,
-    lamps: 0.9,
+    exposure: 1.08,
+    env: 0.42,
+    lamps: 1.0,
     sign: 0.45,
   },
   night: {
     // Moonlight plus warm concealed-cove interior glow: never a black view.
+    // The sky/environment fill drops hard at night (it used to light interiors
+    // with flat daylight-blue PMREM at 0.62); the practical lamps carry the
+    // rooms instead, which is what reads as "ambient lighting" at night.
     key: 0xb9ceff,
     keyIntensity: 1.15,
     keyPos: [16, 28, -14],
     hemiSky: 0x425c85,
     hemiGround: 0x363033,
-    hemiIntensity: 0.74,
+    hemiIntensity: 0.58,
     rim: 0x7e9bd0,
-    rimIntensity: 0.34,
+    rimIntensity: 0.42,
     bounce: 0xffc894,
-    bounceIntensity: 0.24,
+    bounceIntensity: 0.18,
     fog: 0x1b273b,
     fogNear: 58,
     fogFar: 172,
-    exposure: 1.34,
-    env: 0.62,
-    lamps: 1.7,
+    exposure: 1.22,
+    env: 0.22,
+    lamps: 1.85,
     sign: 1.35,
   },
 };
@@ -359,9 +362,12 @@ export function buildWorld(
   key.shadow.camera.right = 78;
   key.shadow.camera.top = 78;
   key.shadow.camera.bottom = -78;
-  key.shadow.bias = -0.00022;
-  key.shadow.normalBias = 0.045;
-  key.shadow.radius = 4.8;
+  // The shadow camera spans ~156 m, so one texel is ~7.6 cm at 2048².
+  // normalBias must exceed ~1.5 texels or grazing sun prints striped
+  // shadow-acne lines across walls and floors — 0.045 was under one texel.
+  key.shadow.bias = -0.00045;
+  key.shadow.normalBias = 0.13;
+  key.shadow.radius = 3.2;
   key.shadow.camera.updateProjectionMatrix();
   scene.add(key);
 
@@ -461,7 +467,7 @@ export function buildWorld(
       ground: curHemiG,
       sun: curKey,
       sunDirection: giSunDirection,
-      intensity: (0.09 + cur.env * 0.14) * (wet ? 0.84 : 1),
+      intensity: (0.11 + cur.env * 0.18) * (wet ? 0.84 : 1),
     });
     void p;
   };
@@ -532,7 +538,7 @@ export function buildWorld(
       lamps.sort((a, b) => b.score - a.score);
       // Keep the number of visible practical lights constant. Changing shader
       // light counts while moving otherwise forces expensive recompilation.
-      lamps.forEach((l, i) => { l.light.visible = i < (detailed ? 4 : 2); });
+      lamps.forEach((l, i) => { l.light.visible = i < (detailed ? 6 : 3); });
     }
 
     if (settling || blend < 1) {
@@ -588,7 +594,7 @@ export function buildWorld(
     detailed = high;
     budgetShading();
     key.shadow.mapSize.setScalar(high ? 2048 : 1024);
-    key.shadow.radius = high ? 3.6 : 1.8;
+    key.shadow.radius = high ? 2.8 : 2.2;
     if (key.shadow.map) {
       key.shadow.map.dispose();
       (key.shadow as unknown as { map: THREE.WebGLRenderTarget | null }).map =

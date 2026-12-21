@@ -28,7 +28,7 @@ export interface BeachController {
   proximity(x: number, y: number, z: number): number;
   buildCastle(x: number, y: number, z: number, yaw: number): boolean;
   footstep(x: number, y: number, z: number, yaw: number, side: number): void;
-  splash(x: number, z: number, strength: number, pan?: number): boolean;
+  splash(x: number, z: number, strength: number, pan?: number, dirX?: number, dirZ?: number): boolean;
   castleCount(): number;
   getDiagnostics(): { footprints: number; emittedSplashes: number; activeDroplets: number; cliffImpacts: number[] };
 }
@@ -535,12 +535,18 @@ export function buildBeach(ctx: Ctx): BeachController {
       const p = worldToCoast(x, z);
       return buildCastle(p.x, y, p.z, yaw + Math.PI / 2);
     },
-    splash(x, z, strength, pan = 0) {
+    splash(x, z, strength, pan = 0, dirX = 0, dirZ = 1) {
       const depth = waterDepth(x, z);
       if (depth < 0.025 || depth > COAST.maxWadeDepth + 0.05) return false;
       const p = worldToCoast(x, z);
       beachUniforms.uSplashes.value[splashCursor++ % 12].set(p.x, p.z, currentTime, strength);
-      coastalEffects.splash(p.x, p.z, strength);
+      // World direction → coast-local direction (local x = world +z,
+      // local z = world −x), so the spray fans toward the way the visitor
+      // is actually moving/kicking instead of a perfect symmetric ring.
+      const len = Math.hypot(dirX, dirZ);
+      const lx = len > 0.001 ? dirZ / len : 1;
+      const lz = len > 0.001 ? -dirX / len : 0;
+      coastalEffects.splash(p.x, p.z, strength, lx, lz);
       ctx.sfx?.waterSplash?.(strength, pan);
       return true;
     },

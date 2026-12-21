@@ -36,6 +36,7 @@ export class Ambience {
   private airplaneGainLevel = 0;
   private raining = false;
   private noise: AudioBuffer | null = null;
+  private whiteNoise: AudioBuffer | null = null;
   private timer = 0;
   private mode: DayMode = "afternoon";
   private muted = false;
@@ -49,6 +50,15 @@ export class Ambience {
   private nextChirpAt = 0;
   private nextWaveAt = 0;
   private outdoorFactor = 1;
+
+  private makeWhiteNoise(ac: AudioContext) {
+    // Flat-spectrum noise: real splash spray is bright and hissy, which the
+    // brown (integrated) buffer below physically cannot reproduce.
+    const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return buf;
+  }
 
   private makeNoise(ac: AudioContext) {
     const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
@@ -88,6 +98,7 @@ export class Ambience {
       const ac = new Ctor();
       this.ac = ac;
       this.noise = this.makeNoise(ac);
+      this.whiteNoise = this.makeWhiteNoise(ac);
       this.master = ac.createGain();
       this.master.gain.value = this.muted ? 0 : 0.55;
       this.master.connect(ac.destination);
@@ -338,60 +349,154 @@ export class Ambience {
     }
   }
 
-  /** Layered foot-splash: a soft swish, low water impact, bright spray and droplets. */
+  /**
+   * A real foot/hand splash, in the order it actually happens:
+   *  1. displacement thump (foot pushing water aside, 60-180 Hz),
+   *  2. surface-break transient + turbulent rush whose brightness falls
+   *     as the churn settles (matched white + brown noise, fluttered),
+   *  3. spray hiss tail,
+   *  4. individual droplets landing - dozens of tiny filtered-noise pings,
+   *     not oscillator beeps - plus a few soft delayed bloop/drip sounds
+   *     as droplets fall back and micro-rings collapse,
+   *  with one short shoreline echo so it sits in open air, not a studio.
+   */
   waterSplash(strength = 1, pan = 0) {
     const ac = this.ac;
     if (!ac || !this.master || !this.noise || this.muted) return;
+    const white = this.whiteNoise ?? this.noise;
     const t = ac.currentTime;
-    const panNode = ac.createStereoPanner();
-    panNode.pan.value = Math.max(-.85, Math.min(.85, pan));
-    panNode.connect(this.master);
-    const force = Math.min(1.25, Math.max(.45, strength));
+    const force = Math.min(1.3, Math.max(0.45, strength));
+    const basePan = Math.max(-0.85, Math.min(0.85, pan));
 
-    const noiseBurst = (frequency: number, q: number, attack: number, decay: number, level: number, rate: number) => {
-      const source = ac.createBufferSource();
-      source.buffer = this.noise;
-      source.playbackRate.value = rate;
-      const filter = ac.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.setValueAtTime(frequency * .62, t);
-      filter.frequency.exponentialRampToValueAtTime(frequency * 1.3, t + attack);
-      filter.frequency.exponentialRampToValueAtTime(frequency * .48, t + decay);
-      filter.Q.value = q;
-      const gain = ac.createGain();
-      gain.gain.setValueAtTime(.0001, t);
-      gain.gain.exponentialRampToValueAtTime(Math.max(.0002, level * force), t + attack);
-      gain.gain.exponentialRampToValueAtTime(.0001, t + decay);
-      source.connect(filter).connect(gain).connect(panNode);
-      source.start(t, Math.random());
-      source.stop(t + decay + .035);
+    const out = ac.createGain();
+    out.gain.value = 1;
+    out.connect(this.master);
+    // Single early reflection off the wet shore / water surface.
+    const echo = ac.createDelay(0.5);
+    echo.delayTime.value = 0.085 + Math.random() * 0.03;
+    const echoGain = ac.createGain();
+    echoGain.gain.value = 0.11;
+    const echoFilter = ac.createBiquadFilter();
+    echoFilter.type = "lowpass";
+    echoFilter.frequency.value = 2200;
+    out.connect(echo).connect(echoFilter).connect(echoGain).connect(this.master);
+
+    const pannerAt = (extra: number) => {
+      const pn = ac.createStereoPanner();
+      pn.pan.value = Math.max(-0.9, Math.min(0.9, basePan + extra));
+      pn.connect(out);
+      return pn;
+    };
+    const mainPan = pannerAt(0);
+
+    // Filtered-noise burst with a swept filter and a fluttered envelope:
+    // `flutter` sub-divides the decay into irregular swells like turbulence.
+    const burst = (
+      dest: AudioNode, buffer: AudioBuffer, type: BiquadFilterType,
+      freqFrom: number, freqTo: number, q: number,
+      start: number, dur: number, level: number, rate = 1, flutter = 0,
+    ) => {
+      const src = ac.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.playbackRate.value = rate * (0.9 + Math.random() * 0.2);
+      const f = ac.createBiquadFilter();
+      f.type = type;
+      f.Q.value = q;
+      f.frequency.setValueAtTime(Math.max(30, freqFrom), start);
+      f.frequency.exponentialRampToValueAtTime(Math.max(30, freqTo), start + dur);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, level), start + Math.min(0.03, dur * 0.18));
+      if (flutter > 0) {
+        const bumps = 3 + Math.floor(Math.random() * 3);
+        for (let b = 1; b <= bumps; b++) {
+          const at = start + (dur * b) / (bumps + 1);
+          const dip = level * (1 - flutter * (0.35 + Math.random() * 0.45));
+          g.gain.exponentialRampToValueAtTime(Math.max(0.0002, dip), at);
+          // Only ramp back up if there is room before the final decay ramp:
+          // two ramps ending at the same time can throw in some engines.
+          if (at + 0.045 < start + dur - 0.01) {
+            g.gain.exponentialRampToValueAtTime(Math.max(0.0002, level * (0.8 + Math.random() * 0.3)), at + 0.045);
+          }
+        }
+      }
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      src.connect(f).connect(g).connect(dest);
+      src.start(start, Math.random() * 1.5);
+      src.stop(start + dur + 0.05);
     };
 
-    // A short displaced-water thump and a longer, softer surface swish.
-    noiseBurst(360, .72, .014, .24, .17, .62);
-    noiseBurst(1150, .55, .022, .44, .19, 1.02);
-    noiseBurst(3600, .72, .01, .28, .07, 1.8);
-
-    // Random, quiet droplet plinks sit behind the broadband splash rather than a synthetic beep.
-    for (let i = 0; i < 4; i++) {
-      const start = t + .055 + Math.random() * .23;
-      const osc = ac.createOscillator();
-      const filter = ac.createBiquadFilter();
-      const gain = ac.createGain();
-      const pitch = 680 + Math.random() * 780;
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(pitch, start);
-      osc.frequency.exponentialRampToValueAtTime(pitch * (.58 + Math.random() * .18), start + .12);
-      filter.type = "lowpass";
-      filter.frequency.value = 2400;
-      gain.gain.setValueAtTime(.0001, start);
-      gain.gain.exponentialRampToValueAtTime(.012 * force, start + .008);
-      gain.gain.exponentialRampToValueAtTime(.0001, start + .15);
-      osc.connect(filter).connect(gain).connect(panNode);
-      osc.start(start);
-      osc.stop(start + .17);
+    // 1) Displacement thump: sine pitch-drop buried under lowpassed churn.
+    {
+      const o = ac.createOscillator();
+      const og = ac.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(105 + Math.random() * 35, t);
+      o.frequency.exponentialRampToValueAtTime(46 + Math.random() * 12, t + 0.17);
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.exponentialRampToValueAtTime(0.11 * force, t + 0.012);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+      o.connect(og).connect(mainPan);
+      o.start(t);
+      o.stop(t + 0.22);
     }
-    window.setTimeout(() => panNode.disconnect(), 700);
+    burst(mainPan, this.noise, "lowpass", 420, 150, 0.7, t, 0.2, 0.13 * force, 0.7);
+
+    // 2) Surface-break transient: the bright crack of the surface giving way.
+    burst(mainPan, white, "highpass", 900, 2600, 0.6, t, 0.07, 0.12 * force, 1.6);
+
+    // 3) Turbulent rush: brightness falls as churn settles; fluttered envelope.
+    const rushDur = 0.34 + 0.22 * force;
+    burst(mainPan, white, "bandpass", 2400, 750, 0.55, t + 0.008, rushDur, 0.16 * force, 1.15, 0.5);
+    burst(mainPan, this.noise, "bandpass", 950, 380, 0.6, t + 0.015, rushDur * 0.9, 0.15 * force, 0.8, 0.45);
+    burst(mainPan, white, "bandpass", 4200, 1900, 0.8, t + 0.03, rushDur * 0.62, 0.055 * force, 1.9, 0.4);
+
+    // 4) Spray hiss tail.
+    burst(mainPan, white, "highpass", 3200, 3800, 0.5, t + 0.05, 0.3 + 0.12 * force, 0.028 * force, 1.7);
+
+    // 5) Droplets landing: many tiny band-passed noise pings, each in its
+    // own slightly different stereo position. This is the part the old
+    // sine "plinks" got wrong - real droplets are noise transients.
+    const droplets = 8 + Math.floor(Math.random() * 5 * force);
+    for (let k = 0; k < droplets; k++) {
+      const at = t + 0.05 + Math.random() * 0.42;
+      const dest = k % 3 === 0 ? mainPan : pannerAt((Math.random() - 0.5) * 0.45);
+      burst(
+        dest, white, "bandpass",
+        1700 + Math.random() * 3400, 1200 + Math.random() * 1600,
+        2.2 + Math.random() * 1.8,
+        at, 0.03 + Math.random() * 0.035,
+        (0.018 + Math.random() * 0.03) * force, 1.8 + Math.random() * 1.2,
+      );
+    }
+
+    // 6) Delayed fall-back bloops + drips: quiet pitch-dropping sine ALWAYS
+    // summed with a noise tick under the same envelope (never a pure beep).
+    const bloops = 2 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < bloops; k++) {
+      const at = t + 0.16 + Math.random() * 0.5;
+      const dest = pannerAt((Math.random() - 0.5) * 0.3);
+      const o = ac.createOscillator();
+      const og = ac.createGain();
+      const f0 = 480 + Math.random() * 620;
+      o.type = "sine";
+      o.frequency.setValueAtTime(f0, at);
+      o.frequency.exponentialRampToValueAtTime(f0 * (0.5 + Math.random() * 0.12), at + 0.1);
+      const lp = ac.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 1800;
+      const lvl = (0.012 + Math.random() * 0.012) * force;
+      og.gain.setValueAtTime(0.0001, at);
+      og.gain.exponentialRampToValueAtTime(lvl, at + 0.008);
+      og.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+      o.connect(lp).connect(og).connect(dest);
+      o.start(at);
+      o.stop(at + 0.17);
+      burst(dest, white, "bandpass", 2400 + Math.random() * 1800, 1600, 2.5, at, 0.045, lvl * 0.9, 2.1);
+    }
+
+    window.setTimeout(() => { out.disconnect(); echo.disconnect(); echoFilter.disconnect(); echoGain.disconnect(); }, 1500);
   }
 
   /** Synced to the visible cliff impact: low impact, foamy roar and rock echo. */
@@ -490,8 +595,12 @@ export class Ambience {
     const ac = this.ac;
     if (!ac || !this.waterfallBus || !this.noise || this.waterfallProximity < 0.08) return;
     const t = ac.currentTime + Math.random() * 0.14;
+    const vol = (0.06 + Math.random() * 0.12) * this.waterfallProximity;
+    // Bright white-noise churn (falling water is a broadband hiss, not the
+    // dark rumble of the brown buffer) with a falling band sweep...
     const src = ac.createBufferSource();
-    src.buffer = this.noise;
+    src.buffer = this.whiteNoise ?? this.noise;
+    src.loop = true;
     src.playbackRate.value = 1.2 + Math.random() * 1.1;
     const bp = ac.createBiquadFilter();
     bp.type = "bandpass";
@@ -499,13 +608,31 @@ export class Ambience {
     bp.frequency.exponentialRampToValueAtTime(650 + Math.random() * 700, t + 0.18);
     bp.Q.value = 1.3;
     const g = ac.createGain();
-    const vol = (0.06 + Math.random() * 0.12) * this.waterfallProximity;
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.025);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     src.connect(bp).connect(g).connect(this.waterfallBus);
     src.start(t, Math.random());
     src.stop(t + 0.25);
+    // ...plus two tiny droplet ticks riding on top of it.
+    for (let k = 0; k < 2; k++) {
+      const at = t + 0.02 + Math.random() * 0.16;
+      const ds = ac.createBufferSource();
+      ds.buffer = this.whiteNoise ?? this.noise;
+      ds.loop = true;
+      ds.playbackRate.value = 1.8 + Math.random() * 1.4;
+      const df = ac.createBiquadFilter();
+      df.type = "bandpass";
+      df.frequency.value = 2600 + Math.random() * 2600;
+      df.Q.value = 2.6;
+      const dg = ac.createGain();
+      dg.gain.setValueAtTime(0.0001, at);
+      dg.gain.exponentialRampToValueAtTime(vol * 0.35, at + 0.006);
+      dg.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+      ds.connect(df).connect(dg).connect(this.waterfallBus);
+      ds.start(at, Math.random());
+      ds.stop(at + 0.08);
+    }
   }
 
   /** Attenuate wind + bird calls by 3D position and remember it for the next wave. */

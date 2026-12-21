@@ -133,10 +133,11 @@ export default function WorldExplorer({
   const scene = destinations[index];
   const [panel, setPanel] = useState<"guide" | "settings" | null>(null);
   const [quality, setQuality] = useState<"adaptive" | "high">(() => {
-    return readPreference("quality", "adaptive") ===
-      "high"
-      ? "high"
-      : "adaptive";
+    // Default is High fidelity. A stored value is only ever a choice the
+    // user made themselves in this panel — nothing switches it for them.
+    return readPreference("quality", "high") === "adaptive"
+      ? "adaptive"
+      : "high";
   });
   const [rays, setRays] = useState(
     () => readPreference("rays", "on") !== "off",
@@ -414,7 +415,7 @@ export default function WorldExplorer({
               </div>
               <div className="setting-row">
                 <h3>Render quality</h3>
-                <p>Adaptive balances image detail with actual frame time.</p>
+                <p>High fidelity is the default and stays exactly as set — it never switches on its own. Choose Adaptive only if you prefer the renderer to trade detail for frame time.</p>
                 <div className="segmented">
                   {(["adaptive", "high"] as const).map((q) => (
                     <button

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { proceduralHeight } from "./proceduralTextures";
-import { applyTextureSplatting, getRealismTextures } from "./realism";
+import { applyTextureSplatting } from "./realism";
 import { realTex } from "./realtex";
 
 const wallMats = new Map<string, THREE.MeshStandardMaterial>();
@@ -15,8 +15,8 @@ export function wallReliefMaterial(base: THREE.Material, exterior: boolean): THR
   mat.displacementScale = exterior ? 0.016 : 0.008;
   // Carve subtle stucco relief into the wall face so doors and artwork never clip.
   mat.displacementBias = -mat.displacementScale;
-  mat.aoMap = getRealismTextures().edgeAO;
-  mat.aoMapIntensity = exterior ? 0.24 : 0.2;
+  // No aoMap: wall UVs are metre-scaled (1 unit = 2.4 m), so the old edge-AO
+  // map repeated every tile and drew a dark grid of lines over every wall.
   applyTextureSplatting(mat, realTex.concreteFloor([2, 2]), {
     tintB: exterior ? 0xefe6d6 : 0xf4eee4,
     scaleB: [0.55, 0.55],

@@ -149,6 +149,12 @@ export function realTexture(name: TextureName, repeat: [number, number] = [1, 1]
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat[0], repeat[1]);
+  // The wood/floor photos are mirror-tiled: grain reverses at the texture's
+  // centre axes, which printed as a straight seam line across the middle
+  // of every door/gate/panel face (UV 0..1). Shifting by half a tile moves
+  // both mirror axes to the tile boundaries, where they coincide with face
+  // edges and repeat wraps instead of crossing the middle of a face.
+  if (name.startsWith("wood") || name.startsWith("floor")) tex.offset.set(0.5, 0.5);
   tex.colorSpace = name.endsWith("N") || name.endsWith("R") ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   cache.set(key, tex);

@@ -221,11 +221,13 @@ export function addDoorLeaf(
   const panel = rbox(leaf, width - 0.015, height - 0.02, thick, g, width / 2, height / 2, 0, 0.012);
   panel.castShadow = !opt.glass;
   if (!opt.glass) {
-    // shallow routed panels for a joinery feel
+    // shallow routed panels for a joinery feel — rounded and nearly flush:
+    // the sharp-edged proud boxes caught a 1px highlight/shadow line along
+    // every panel border, which read as stray black lines across the door.
     for (const side of [-1, 1]) {
-      const zoff = side * (thick / 2 + 0.004);
-      box(leaf, width * 0.64, height * 0.34, 0.008, mat, width / 2, height * 0.63, zoff, { cast: false });
-      box(leaf, width * 0.64, height * 0.24, 0.008, mat, width / 2, height * 0.25, zoff, { cast: false });
+      const zoff = side * (thick / 2 + 0.0015);
+      rbox(leaf, width * 0.64, height * 0.34, 0.005, mat, width / 2, height * 0.63, zoff, 0.0024, { cast: false });
+      rbox(leaf, width * 0.64, height * 0.24, 0.005, mat, width / 2, height * 0.25, zoff, 0.0024, { cast: false });
     }
     if (opt.knob !== false) {
       for (const side of [-1, 1]) {

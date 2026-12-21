@@ -108,11 +108,15 @@ export function configureSoftShadows(scene: THREE.Scene) {
   scene.traverse((object) => {
     const light = object as THREE.Light & { shadow?: THREE.LightShadow; castShadow?: boolean };
     if (!light.castShadow || !light.shadow) return;
-    light.shadow.radius = Math.max(light.shadow.radius, 4.2);
-    light.shadow.bias = Math.min(light.shadow.bias, -0.00018);
-    light.shadow.normalBias = Math.max(light.shadow.normalBias, 0.035);
+    // Floors sized for the wide 156 m sun shadow map: too-small normalBias
+    // is the classic cause of striped black acne lines on grazing surfaces.
+    light.shadow.radius = THREE.MathUtils.clamp(light.shadow.radius || 2, 1.6, 3.2);
+    light.shadow.bias = Math.min(light.shadow.bias, -0.00035);
+    light.shadow.normalBias = Math.max(light.shadow.normalBias, 0.09);
     const shadow = light.shadow as THREE.LightShadow & { intensity?: number; blurSamples?: number };
-    if (shadow.intensity !== undefined) shadow.intensity = 0.88;
-    if (shadow.blurSamples !== undefined) shadow.blurSamples = Math.max(shadow.blurSamples, 8);
+    // Shadowed (unlit) areas keep a floor of diffuse bounce instead of
+    // going pitch black, which is what made shadow edges read as lines.
+    if (shadow.intensity !== undefined) shadow.intensity = 0.82;
+    if (shadow.blurSamples !== undefined) shadow.blurSamples = Math.max(shadow.blurSamples, 12);
   });
 }

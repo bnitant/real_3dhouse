@@ -1364,8 +1364,19 @@ function parkAndClub(ctx: Ctx) {
   water.name = "clubhouse-pool-flow-water";
   water.receiveShadow = true;
   ctx.world.box(pX0 - 0.1, pX1 + 0.1, pZ0 - 0.1, pZ1 + 0.1, 0, 0.35, "pool");
-  // lane lines in the pool
-  for (let i = 1; i < 4; i++) box(ctx.root, pX1 - pX0 - 0.5, 0.008, 0.045, new THREE.MeshStandardMaterial({ color: 0x48a8b8, roughness: 0.72 }), (pX0 + pX1) / 2, 0.245, pZ0 + (i / 4) * (pZ1 - pZ0), { cast: false, receive: false });
+  // Lane markings: flush pale strips just under the surface sheen. The old
+  // raised dark-teal boxes sat proud of the opaque water and rendered as
+  // three black cords stretched across the pool.
+  const laneMat = new THREE.MeshStandardMaterial({ color: 0xd9f2f4, roughness: 0.5, transparent: true, opacity: 0.5, depthWrite: false });
+  for (let i = 1; i < 4; i++) {
+    const lane = new THREE.Mesh(new THREE.PlaneGeometry(pX1 - pX0 - 0.6, 0.16), laneMat);
+    lane.rotation.x = -Math.PI / 2;
+    lane.position.set((pX0 + pX1) / 2, 0.239, pZ0 + (i / 4) * (pZ1 - pZ0));
+    lane.receiveShadow = false;
+    lane.renderOrder = 2;
+    lane.name = "clubhouse-pool-lane-marking";
+    ctx.root.add(lane);
+  }
   // loungers / umbrellas
   for (let i = 0; i < 4; i++) {
     const lx = pX0 + 1.4 + i * 4.0;

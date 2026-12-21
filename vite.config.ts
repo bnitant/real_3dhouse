@@ -11,6 +11,10 @@ const __dirname = path.dirname(__filename);
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile()],
+  // Accept any Host header (preview proxies / deployed domains), instead of
+  // Vite's default allowlist rejecting proxied preview hostnames.
+  server: { allowedHosts: true },
+  preview: { allowedHosts: true },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),

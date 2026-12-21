@@ -2,7 +2,9 @@
 
 The mountain-coast update replaces runtime simplification and texture atlasing with lossless spatial batches. Geometry is expanded from packed integer attributes into Float32 before world-space transform baking. This preserves thin trim, normals and UV islands rather than trading them for fewer triangles. Transparent surfaces are not batched: keeping each water plane, glass pane, cove glow and particle effect separate preserves depth and blend ordering. All NASA ISS solar-blanket components are retained; only small hardware is removed offline.
 
-Adaptive mode defaults to the existing low-cost lighting tier where needed. Dynamic internal resolution is bounded at 0.8 (adaptive) / 0.85 (high fidelity); the output canvas remains at the capped native device-pixel ratio. The volumetric pipeline retains a valid comparison depth texture even with scene shadows disabled. Shadow maps refresh when lighting transitions finish, not continuously.
+High fidelity is the default everywhere (explorer, app settings, engine) and quality never changes automatically: the frame loop no longer steps High fidelity down to Adaptive or to low-power shading at low FPS, and internal-resolution scaling only runs inside Adaptive itself. Dynamic internal resolution is bounded at 0.8 (adaptive) / 0.85 (high fidelity, manual calls only); the output canvas remains at the capped native device-pixel ratio. The volumetric pipeline retains a valid comparison depth texture even with scene shadows disabled. Shadow maps refresh when lighting transitions finish, not continuously.
+
+Black-line causes fixed in this revision: the UV-edge AO map (sampled per UV island, and repeated every 2.4 m on metre-scaled wall UVs) is gone from walls and furniture; shadow `normalBias` now exceeds ~1.5 texels of the 156 m sun shadow camera instead of under one texel; ceiling-cove glow is one soft perimeter plane per room instead of four overlapping per-wall planes; pool lane paint is flush under the surface instead of raised dark cords; and wood/floor texture UVs are offset half a tile so mirror-tiled photos no longer seam across the middle of door faces.
 
 The new ISS asset is approximately 430k triangles with 44 textured material groups. It is fetched on demand and is not part of the initial HTML. Deploy `dist/models/` as well as `dist/images/` and `dist/index.html`.
 
@@ -14,7 +16,7 @@ Use `scripts/coast-check.mjs` and `scripts/house-check.mjs` for current browser 
 
 # Diku rendering notes
 
-Start with **Scene settings > Adaptive**. Choose a destination in the scene collection, then **Enter walkthrough**. The gallery uses still architectural studies and does not run the 3D simulation. The walkthrough is the original navigable residence, with its plans, rooms, weather, air traffic, sound and telescope.
+High fidelity is the default and stays as set (Scene settings). Choose a destination in the scene collection, then **Enter walkthrough**. The gallery uses still architectural studies and does not run the 3D simulation. The walkthrough is the original navigable residence, with its plans, rooms, weather, air traffic, sound and telescope.
 
 ## House-facing performance
 
@@ -23,7 +25,7 @@ Start with **Scene settings > Adaptive**. Choose a destination in the scene coll
 - `visibility.ts`: conservative antiportal tests against actual opaque wall fragments, slabs and solid architectural boxes. Entire bounds must be behind a blocker. Glazing, door openings, near-plane intersections and uncertain cases remain visible. Secondary shadow/reflection frustums are tested independently.
 - The former `fastGeometry.ts` atlas/simplifier has been removed. `optimizeScene.ts` now performs only lossless spatial batching, using `safeGeometry.ts` to expand packed attributes safely.
 - `rigidBatch.ts`: local-space batching for door leaves, swing seats and chains preserves joint animation. Trees and detailed imported props have distance-dependent representations.
-- `lowPower.ts` uses vertex lighting with cached ray transport on software graphics or under sustained frame pressure. It avoids full PBR shading and live shadow maps in this tier. High fidelity restores both.
+- `lowPower.ts` uses vertex lighting with cached ray transport on software graphics. It avoids full PBR shading and live shadow maps in this tier. High fidelity restores both. Frame rate never engages it automatically.
 - `stillViewCache.ts` reuses opaque color and depth at a stationary camera, compositing live animation against it. Motion, viewport changes, changed transforms, light settings and refreshed texture data invalidate the cache.
 - The FPS readout counts rendered frames, not standalone UI animation callbacks. Adaptive resolution changes only after sustained sampling. The renderer pauses in a hidden tab. Open **Scene controls > Render diagnostics** for current submissions and bake status.
 

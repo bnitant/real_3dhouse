@@ -26,6 +26,44 @@ interface Room {
   name: string;
 }
 
+/**
+ * Perimeter-glow texture for a whole ceiling: alpha is 0 at the plane edge,
+ * rises to a soft peak just inside the cove lip, then falls away to ~0 in
+ * the middle of the room. One plane per room (instead of four overlapping
+ * per-wall planes whose gradients were flipped on two walls and whose edges
+ * printed hard diagonal bands across the ceiling).
+ */
+function ceilingFrameTexture() {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext("2d")!;
+  const img = g.createImageData(size, size);
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size, v = y / size;
+      const d = Math.min(u, 1 - u, v, 1 - v); // 0 at edge → 0.5 at centre
+      const atEdge = smooth(0, 0.09, d); // fade in from the plane edge (no hard seam)
+      const falloff = Math.exp(-Math.max(0, d - 0.09) / 0.17); // fade toward centre
+      const a = atEdge * falloff;
+      const i = (y * size + x) * 4;
+      img.data[i] = 255;
+      img.data[i + 1] = 214;
+      img.data[i + 2] = 168;
+      img.data[i + 3] = Math.round(255 * a);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
 function gradientTexture(stops: [number, string][], vertical = true) {
   const canvas = document.createElement("canvas");
   canvas.width = vertical ? 4 : 128;
@@ -48,9 +86,11 @@ export function buildCoveLighting(ctx: Ctx) {
   ctx.root.add(root);
 
   // Keep the shared fill subtle; the room-local cove fixtures create the depth.
-  const warm = new THREE.AmbientLight(0xffd7ae, 0.08);
+  // AmbientLight is unoccluded and hits outdoors too, so it stays a whisper —
+  // the per-room point lights and the scene hemisphere/GI probe do the work.
+  const warm = new THREE.AmbientLight(0xffd7ae, 0.05);
   warm.name = "warm-cove-ambient-wash";
-  const coveFill = new THREE.HemisphereLight(0xffe5c9, 0x8a6c4a, 0.11);
+  const coveFill = new THREE.HemisphereLight(0xffe5c9, 0x8a6c4a, 0.085);
   coveFill.name = "warm-cove-hemisphere-fill";
   root.add(warm, coveFill);
 
@@ -65,34 +105,31 @@ export function buildCoveLighting(ctx: Ctx) {
   });
   // Plaster lip / bulkhead that hides the strip.
   const lipMaterial = new THREE.MeshStandardMaterial({ color: 0xf3efe7, roughness: 0.92, metalness: 0 });
-  // Ceiling glow: bright at the cove, fading toward the centre of the room.
+  // Ceiling glow: one soft perimeter frame per room (see ceilingFrameTexture).
+  // Additive so the picture never becomes a hard-edged opaque patch.
   const ceilingGlowMaterial = new THREE.MeshBasicMaterial({
-    map: gradientTexture([
-      [0, "rgba(255,196,130,0.0)"],
-      [0.55, "rgba(255,200,140,0.35)"],
-      [0.88, "rgba(255,214,168,0.85)"],
-      [1, "rgba(255,226,190,1.0)"],
-    ]),
+    map: ceilingFrameTexture(),
     color: 0xffc27d,
     toneMapped: false,
     transparent: true,
-    opacity: 0.32,
-    blending: THREE.NormalBlending,
+    opacity: 0.26,
+    blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  // Upper-wall wash falling from the cove.
+  // Upper-wall wash falling from the cove. Only a Y rotation is applied per
+  // wall, so the vertical gradient points the same way on every wall.
   const wallWashMaterial = new THREE.MeshBasicMaterial({
     map: gradientTexture([
-      [0, "rgba(255,216,170,1.0)"],
-      [0.35, "rgba(255,206,150,0.45)"],
+      [0, "rgba(255,216,170,0.9)"],
+      [0.35, "rgba(255,206,150,0.38)"],
       [1, "rgba(255,196,130,0.0)"],
     ]),
     color: 0xffc98a,
     toneMapped: false,
     transparent: true,
-    opacity: 0.22,
-    blending: THREE.NormalBlending,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -121,7 +158,6 @@ export function buildCoveLighting(ctx: Ctx) {
   const lights: { light: THREE.PointLight; base: number }[] = [];
   const lipGeometry = new THREE.BoxGeometry(1, 0.1, 0.16);
   const stripGeometry = new THREE.PlaneGeometry(1, 0.035);
-  const glowGeometry = new THREE.PlaneGeometry(1, 1.25);
   const washGeometry = new THREE.PlaneGeometry(1, 0.8);
 
   for (const r of rooms) {
@@ -159,28 +195,36 @@ export function buildCoveLighting(ctx: Ctx) {
       strip.userData.noMerge = false;
       group.add(strip);
 
-      // Ceiling gradient: plane lies flat, bright edge against the wall.
-      const glow = new THREE.Mesh(glowGeometry, ceilingGlowMaterial);
-      glow.scale.x = e.len;
-      glow.position.set(e.x + e.nx * 0.625, r.ceiling - 0.012, e.z + e.nz * 0.625);
-      glow.rotation.set(-Math.PI / 2, 0, e.ry);
-      glow.name = "concealed-cove-soft-glow";
-      glow.userData.noMerge = false;
-      group.add(glow);
-
       // Wall wash hanging just off the wall face below the cove.
       const wash = new THREE.Mesh(washGeometry, wallWashMaterial);
-      wash.scale.x = e.len;
-      wash.position.set(e.x + e.nx * 0.015, r.ceiling - 0.55, e.z + e.nz * 0.015);
+      wash.scale.x = Math.max(0.1, e.len - 0.3);
+      wash.position.set(e.x + e.nx * 0.035, r.ceiling - 0.55, e.z + e.nz * 0.035);
       wash.rotation.y = e.ry;
       wash.name = "concealed-cove-wall-wash";
       wash.userData.noMerge = false;
+      wash.renderOrder = 3;
       group.add(wash);
     }
 
+    // One ceiling glow plane for the whole room: its texture is 0 at the
+    // plane edge and in the centre, peaking softly just inside the lip, so
+    // there are no overlapping planes and no straight seam lines to see.
+    const ceilingGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      ceilingGlowMaterial,
+    );
+    ceilingGlow.rotation.x = -Math.PI / 2;
+    ceilingGlow.position.set(cx, r.ceiling - 0.015, cz);
+    ceilingGlow.name = "concealed-cove-soft-glow";
+    ceilingGlow.userData.noMerge = false;
+    ceilingGlow.renderOrder = 3;
+    group.add(ceilingGlow);
+
     if (r.light > 0) {
       const light = new THREE.PointLight(0xffc48a, 0.0, Math.max(w, d) * 1.6, 1.8);
-      light.position.set(cx, r.ceiling - 0.3, cz);
+      // Hung well below the ceiling plane: at ceiling−0.3 the inverse-square
+      // falloff burned a white hotspot into the ceiling directly overhead.
+      light.position.set(cx, r.ceiling - 0.62, cz);
       light.name = `cove-wash-light-${r.name}`;
       light.castShadow = false;
       group.add(light);
@@ -203,9 +247,9 @@ export function buildCoveLighting(ctx: Ctx) {
   root.add(terraceGlow);
 
   const levels: Record<DayMode, { ambient: number; hemi: number; strip: number; glow: number; wash: number; lamp: number }> = {
-    day: { ambient: 0.055, hemi: 0.085, strip: 0.55, glow: 0.26, wash: 0.16, lamp: 0.72 },
-    afternoon: { ambient: 0.085, hemi: 0.12, strip: 0.78, glow: 0.36, wash: 0.21, lamp: 1.0 },
-    night: { ambient: 0.12, hemi: 0.15, strip: 0.96, glow: 0.45, wash: 0.28, lamp: 1.5 },
+    day: { ambient: 0.035, hemi: 0.06, strip: 0.5, glow: 0.16, wash: 0.09, lamp: 0.72 },
+    afternoon: { ambient: 0.05, hemi: 0.085, strip: 0.75, glow: 0.24, wash: 0.13, lamp: 1.0 },
+    night: { ambient: 0.07, hemi: 0.11, strip: 0.95, glow: 0.32, wash: 0.19, lamp: 1.55 },
   };
 
   // Lamps are handed to the world's practical-light budget, which multiplies

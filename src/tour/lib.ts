@@ -709,9 +709,11 @@ export function createMaterials() {
     stoneDark: std({ map: realTex.concreteFloor([4, 4]), color: 0x8f887d, roughness: 0.92, roughnessMap: realTex.concreteFloorRoughness([4, 4]), normalMap: realTex.concreteFloorNormal([4, 4]), normalScale: new THREE.Vector2(0.72, 0.72) }),
     granite: std({ map: realTex.granite([2, 2]), color: 0xdfe3e6, roughness: 0.34, normalMap: realTex.graniteNormal([2, 2]), normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 0.75 }),
     roofTiles: std({ map: realTex.roofTiles([3, 4]), color: 0xf0e4d4, roughness: 0.82, normalMap: realTex.roofTilesNormal([3, 4]), normalScale: new THREE.Vector2(0.9, 0.9) }),
-    trim: std({ color: 0x3a332c, roughness: 0.6 }),
-    charcoal: std({ color: 0x22211f, roughness: 0.8 }),
-    black: std({ color: 0x0f0f10, roughness: 0.5 }),
+    // Warm bronze-brown rather than near-black: this material frames every
+    // window/door in the house, and pitch black read as drawn-on outlines.
+    trim: std({ color: 0x5a4c3e, roughness: 0.6 }),
+    charcoal: std({ color: 0x35312c, roughness: 0.8 }),
+    black: std({ color: 0x211f1d, roughness: 0.5 }),
     walnut: std({ map: realTex.woodWalnut(), roughness: 0.56 }),
     walnutDark: std({ map: realTex.woodWalnutDark(), color: 0xf0e8df, roughness: 0.54 }),
     teak: std({ map: realTex.woodTeak(), roughness: 0.6 }),

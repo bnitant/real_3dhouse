@@ -74,23 +74,20 @@ export function getRealismTextures(): SharedTextures {
     "realism-splat-mask",
   );
 
-  const edgeAO = buildDataTex(
-    64,
-    (u, v) => {
-      const edge = Math.min(u, 1 - u, v, 1 - v);
-      const ao = 0.74 + 0.26 * THREE.MathUtils.smoothstep(edge, 0.01, 0.16);
-      return [ao, ao, ao, 1];
-    },
-    "realism-edge-ao",
-  );
+  // Deliberately neutral (flat white). The previous version darkened every
+  // UV-island border, which printed a black outline along every box face and
+  // a repeating dark grid on walls whose UVs are metre-scaled (every 2.4 m
+  // tile edge). Kept as a texture so existing material slots stay harmless,
+  // but it now multiplies diffuse by exactly 1 everywhere.
+  const edgeAO = buildDataTex(64, () => [1, 1, 1, 1], "realism-edge-ao-neutral");
 
   const c = document.createElement("canvas");
   c.width = c.height = 128;
   const g = c.getContext("2d")!;
   const grad = g.createRadialGradient(64, 64, 6, 64, 64, 62);
-  grad.addColorStop(0, "rgba(0,0,0,0.62)");
-  grad.addColorStop(0.45, "rgba(0,0,0,0.32)");
-  grad.addColorStop(0.78, "rgba(0,0,0,0.10)");
+  grad.addColorStop(0, "rgba(0,0,0,0.42)");
+  grad.addColorStop(0.45, "rgba(0,0,0,0.20)");
+  grad.addColorStop(0.78, "rgba(0,0,0,0.05)");
   grad.addColorStop(1, "rgba(0,0,0,0)");
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
@@ -124,10 +121,10 @@ export function applyEdgeWear(
   const tex = getRealismTextures();
   const wearCol = new THREE.Color(opts.wearColor ?? 0xb8966e);
   const strength = opts.strength ?? 0.55;
-  if (!material.aoMap) {
-    material.aoMap = tex.edgeAO;
-    material.aoMapIntensity = opts.aoIntensity ?? 0.3;
-  }
+  // No aoMap here: sampling an edge-darkening map per UV island outlined
+  // every face of every box in furniture/walls with a black line. Genuine
+  // contact occlusion is provided by the soft floor decals and shadow maps.
+  void opts.aoIntensity;
   if (!material.bumpMap && !material.normalMap) {
     material.bumpMap = tex.turbulence;
     material.bumpScale = 0.008;
@@ -156,12 +153,13 @@ export function applyEdgeWear(
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        vec2 rUv = fract(vRealUv);
-        float rEdge = min(min(rUv.x, 1.0 - rUv.x), min(rUv.y, 1.0 - rUv.y));
-        float rEdgeMask = 1.0 - smoothstep(0.015, 0.095, rEdge);
-        float rTurb = texture2D(uWearNoise, vRealUv * 2.4).b;
-        float rWear = rEdgeMask * smoothstep(0.32, 0.74, rTurb) * uWearStrength * uRealFx;
-        diffuseColor.rgb = mix(diffuseColor.rgb, uWearColor, rWear * 0.55);`,
+        vec2 rUv = vRealUv;
+        float rTurb = texture2D(uWearNoise, rUv * 2.4).b;
+        // Noise-only patina: the old UV-edge mask drew a dark rectangle on
+        // every face (fract(uv) == 0 at each island border). Wear now comes
+        // from the turbulence field alone, at low contrast.
+        float rWear = smoothstep(0.38, 0.82, rTurb) * uWearStrength * uRealFx;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uWearColor, rWear * 0.28);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
@@ -515,11 +513,12 @@ export function buildRealismEverywhere(ctx: Ctx): RealismController {
   const aoMat = new THREE.MeshBasicMaterial({
     map: tex.contactAO,
     transparent: true,
-    opacity: 0.72,
+    // Soft grounding only — at 0.72 these read as dark slabs/lines on the floor.
+    opacity: 0.4,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
     toneMapped: false,
   });
   const aoMesh = new THREE.InstancedMesh(aoGeo, aoMat, patches.length);
