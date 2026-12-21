@@ -1,0 +1,248 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #f3eee5;
+  color: #221d17;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #c8a76d;
+  outline-offset: 3px;
+}
+
+::selection {
+  background: #d8bd93;
+  color: #1b1611;
+}
+
+.experience-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.reveal {
+  animation: reveal 1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.loading-bar {
+  animation: loading 1.5s cubic-bezier(0.45, 0, 0.2, 1) infinite;
+}
+@keyframes loading {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    animation: none;
+  }
+  .loading-bar {
+    animation-duration: 2.6s;
+  }
+}
+
+/* Soft, editorial paper feel for plan sheets on smaller screens */
+@media (max-width: 640px) {
+  table {
+    font-size: 11px;
+  }
+}
+
+/* ---- Scene dock: brass-on-espresso controls drawn in the house's palette ---- */
+.dock-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #b9955c rgba(255, 255, 255, 0.07);
+}
+.dock-scroll::-webkit-scrollbar {
+  width: 7px;
+}
+.dock-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 99px;
+}
+.dock-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(#e0bd82, #a97f43);
+  border-radius: 99px;
+}
+.dock-scroll::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(#f2d9a6, #c1934f);
+}
+
+.lux-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.lux-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e5c489 var(--pct, 50%), rgba(255, 255, 255, 0.14) var(--pct, 50%));
+}
+.lux-range::-moz-range-track {
+  height: 4px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e5c489 var(--pct, 50%), rgba(255, 255, 255, 0.14) var(--pct, 50%));
+}
+.lux-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4.5px;
+  border-radius: 99px;
+  background: radial-gradient(circle at 35% 30%, #fff3d6, #c69a52);
+  border: 1px solid rgba(28, 22, 17, 0.6);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+  transition: transform 0.12s ease;
+}
+.lux-range::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 99px;
+  background: radial-gradient(circle at 35% 30%, #fff3d6, #c69a52);
+  border: 1px solid rgba(28, 22, 17, 0.6);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+}
+.lux-range:hover::-webkit-slider-thumb,
+.lux-range:active::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+.lux-range:focus-visible {
+  outline: 2px solid #c8a76d;
+  outline-offset: 4px;
+  border-radius: 99px;
+}
+
+.listening-layer { position: fixed; z-index: 70; color: #f5ecdc; color-scheme: dark; cursor: auto; }
+.tablet-open {
+  inset: 0; display: grid; place-items: center; padding: 16px;
+  background: rgb(0 0 0 / 65%); backdrop-filter: blur(4px);
+}
+.listening-shell {
+  position: relative; max-height: calc(100dvh - 32px); overflow-y: auto;
+  border: 1px solid #38383c; background: #0d0d10;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%), 0 40px 120px rgb(0 0 0 / 60%);
+}
+.tablet-open .listening-shell {
+  width: min(980px, 94vw); padding: 20px; border-radius: 34px;
+  animation: pick-up-tablet 220ms cubic-bezier(.2,.7,.2,1) both;
+}
+.tablet-lens {
+  position: absolute; top: 6px; left: calc(50% - 3px); width: 6px; height: 6px;
+  border-radius: 100%; background: #303036; box-shadow: inset 0 0 0 2px #222226;
+}
+.tablet-layout { display: flex; gap: 16px; }
+.tablet-playlist { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; }
+.tablet-tracks { display: grid; gap: 4px; max-height: min(420px, 65dvh); overflow-y: auto; padding-right: 4px; }
+.tablet-tracks button[aria-current] { box-shadow: inset 0 1px rgb(255 255 255 / 35%); }
+.tablet-video { width: 100%; min-height: 200px; aspect-ratio: 16/9; border-radius: 16px; overflow: hidden; background: black; }
+.tablet-video iframe { display: block; width: 100%; height: 100%; min-height: 200px; border: 0; }
+.tablet-round, .tablet-close { display: inline-grid; flex-shrink: 0; place-items: center; border-radius: 50%; }
+.tablet-round { width: 40px; height: 40px; border: 1px solid rgb(255 255 255 / 15%); }
+.tablet-close { width: 34px; height: 34px; color: #e7ded0; }
+.tablet-round:hover, .tablet-close:hover { background: rgb(255 255 255 / 9%); }
+.tablet-options {
+  display: flex; gap: 20px; align-items: center; margin: 16px 4px 0; padding-top: 10px;
+  border-top: 1px solid #ffffff15; color: #b7a995; font-size: 10px; letter-spacing: .07em;
+}
+.tablet-options button, .tablet-options a { display: inline-flex; min-height: 30px; align-items: center; gap: 7px; }
+.tablet-options a { margin-left: auto; }
+.tablet-options button[aria-pressed=true], .tablet-options button:hover, .tablet-options a:hover { color: #f0d7ae; }
+.tablet-docked { left: 50%; top: max(32px, env(safe-area-inset-top)); transform: translateX(-50%); width: 240px; }
+.tablet-docked .listening-shell { overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.tablet-docked .tablet-layout { position: fixed; left: -100vw; top: 0; width: 240px; height: 200px; opacity: 0; pointer-events: none; }
+.tablet-docked .expanded-only { display: none; }
+.tablet-docked .tablet-video { border-radius: 0; width: 240px; height: 200px; }
+.now-playing-pill { display: flex; justify-content: center; }
+.song-pill {
+  display: flex; max-width: min(240px, 77vw); min-width: 0; gap: 10px; align-items: center; justify-content: center;
+  border: 1px solid #927956; border-radius: 999px; background: #222223; padding: 12px 19px;
+  color: #f1e5ce; font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .12em; text-align: left;
+  box-shadow: 0 9px 28px rgb(0 0 0 / 25%); transition: background .2s, border-color .2s;
+}
+.song-pill:hover { background: #33302c; border-color: #d8bd93; }
+.song-pill svg { flex-shrink: 0; color: #d8bd93; }
+.lounge-action {
+  pointer-events: auto; padding: 12px 20px; border: 1px solid transparent; border-radius: 99px;
+  background: #e4d0ad; color: #211910; font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .18em; box-shadow: 0 12px 30px rgb(0 0 0 / 35%); transition: background .16s;
+}
+.lounge-action:hover { background: #f3e2c5; }
+.lounge-action.snow { color: #12202c; background: #e6f2fb; border-color: #ffffffb0; }
+.lounge-action.snow:hover { background: #ffffff; }
+.lounge-action.stand { color: #f4eee4; background: rgb(0 0 0 / 48%); border-color: #ffffff45; backdrop-filter: blur(5px); }
+@keyframes pick-up-tablet { from { opacity: 0; transform: translateY(10px) scale(.99); } to { opacity: 1; transform: none; } }
+@media (max-width: 767px) {
+  .tablet-open .listening-shell { width: min(600px, 100%); padding: 16px; border-radius: 27px; }
+  .tablet-layout { flex-direction: column; gap: 12px; }
+  .tablet-playlist { width: 100%; }
+  .tablet-tracks { max-height: clamp(106px, 29dvh, 300px); }
+  .tablet-options { margin-top: 9px; padding-top: 5px; }
+  .tablet-docked { top: max(72px, calc(env(safe-area-inset-top) + 54px)); width: 210px; }
+  .lounge-action { padding: 12px 14px; font-size: 9px; letter-spacing: .14em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tablet-open .listening-shell { animation: none; }
+}
+
+/* Static, GPU-cheap photographic vignette. No full-screen filters or animated
+   grain: those repainted the compositor every frame and caused stutter. */
+.cinematic-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  box-shadow: inset 0 0 120px rgb(4 10 8 / 0.14);
+  background: radial-gradient(120% 94% at 50% 42%, transparent 62%, rgb(4 10 8 / 0.12) 100%);
+}

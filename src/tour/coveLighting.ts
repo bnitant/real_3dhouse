@@ -1,0 +1,229 @@
+import * as THREE from "three";
+import type { Ctx } from "./context";
+import { F1, F2, GY, WALL_H, hx, hz } from "./core";
+import type { DayMode } from "./world";
+
+/**
+ * Modern concealed ceiling-cove lighting.
+ *
+ * Every principal room gets a recessed perimeter cove: a dropped plaster lip a
+ * hand below the slab hides a continuous warm LED strip, so the source is never
+ * seen — only its light. The ceiling above each cove carries a soft gradient
+ * glow that fades toward the middle of the room, the upper walls receive a
+ * matching wash, and a warm point light per lounge spreads the glow onto the
+ * furniture. A global ambient/hemisphere wash ties the whole project together,
+ * growing stronger as the day fades into night.
+ */
+
+interface Room {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  ceiling: number;
+  /** Relative strength of the room's practical light (0 = strips only). */
+  light: number;
+  name: string;
+}
+
+function gradientTexture(stops: [number, string][], vertical = true) {
+  const canvas = document.createElement("canvas");
+  canvas.width = vertical ? 4 : 128;
+  canvas.height = vertical ? 128 : 4;
+  const g = canvas.getContext("2d")!;
+  const grad = vertical ? g.createLinearGradient(0, 0, 0, 128) : g.createLinearGradient(0, 0, 128, 0);
+  for (const [at, color] of stops) grad.addColorStop(at, color);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+export function buildCoveLighting(ctx: Ctx) {
+  const root = new THREE.Group();
+  root.name = "warm-cove-ambient-lighting";
+  root.userData.noMerge = false;
+  ctx.root.add(root);
+
+  // Keep the shared fill subtle; the room-local cove fixtures create the depth.
+  const warm = new THREE.AmbientLight(0xffd7ae, 0.08);
+  warm.name = "warm-cove-ambient-wash";
+  const coveFill = new THREE.HemisphereLight(0xffe5c9, 0x8a6c4a, 0.11);
+  coveFill.name = "warm-cove-hemisphere-fill";
+  root.add(warm, coveFill);
+
+  // Concealed LED strip (only its glow is normally visible past the lip).
+  const stripMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffd8ac,
+    toneMapped: false,
+    transparent: true,
+    opacity: 0.95,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  // Plaster lip / bulkhead that hides the strip.
+  const lipMaterial = new THREE.MeshStandardMaterial({ color: 0xf3efe7, roughness: 0.92, metalness: 0 });
+  // Ceiling glow: bright at the cove, fading toward the centre of the room.
+  const ceilingGlowMaterial = new THREE.MeshBasicMaterial({
+    map: gradientTexture([
+      [0, "rgba(255,196,130,0.0)"],
+      [0.55, "rgba(255,200,140,0.35)"],
+      [0.88, "rgba(255,214,168,0.85)"],
+      [1, "rgba(255,226,190,1.0)"],
+    ]),
+    color: 0xffc27d,
+    toneMapped: false,
+    transparent: true,
+    opacity: 0.32,
+    blending: THREE.NormalBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  // Upper-wall wash falling from the cove.
+  const wallWashMaterial = new THREE.MeshBasicMaterial({
+    map: gradientTexture([
+      [0, "rgba(255,216,170,1.0)"],
+      [0.35, "rgba(255,206,150,0.45)"],
+      [1, "rgba(255,196,130,0.0)"],
+    ]),
+    color: 0xffc98a,
+    toneMapped: false,
+    transparent: true,
+    opacity: 0.22,
+    blending: THREE.NormalBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const groundCeil = GY + WALL_H;
+  const upperCeil = F1 + WALL_H;
+  const inset = 0.32;
+  const room = (name: string, x0: number, x1: number, z0: number, z1: number, ceiling: number, light = 1): Room => ({
+    name, x0: hx(x0) + inset, x1: hx(x1) - inset, z0: hz(z0) + inset, z1: hz(z1) - inset, ceiling, light,
+  });
+  const rooms: Room[] = [
+    room("living room", 0, 18, 24, 44, groundCeil, 1.4),
+    room("kitchen & dining", 26, 40, 24, 44, groundCeil, 1.2),
+    room("hall & lobby", 0, 34, 16, 24, groundCeil, 1.0),
+    room("bedroom 1", 0, 15, 0, 16, groundCeil, 0.9),
+    room("bedroom 2", 25, 40, 0, 16, groundCeil, 0.9),
+    room("prayer room", 15, 25, 8, 16, groundCeil, 0.6),
+    room("gaming room", 0, 18, 24, 36, upperCeil, 1.1),
+    room("mini theatre", 26, 40, 24, 36, upperCeil, 0.9),
+    room("study lounge", 15, 25, 8, 16, upperCeil, 1.0),
+    room("upper hall", 0, 34, 16, 24, upperCeil, 0.9),
+    room("bedroom 3", 0, 15, 0, 16, upperCeil, 0.9),
+    room("bedroom 4", 25, 40, 0, 16, upperCeil, 0.9),
+  ];
+
+  const lights: { light: THREE.PointLight; base: number }[] = [];
+  const lipGeometry = new THREE.BoxGeometry(1, 0.1, 0.16);
+  const stripGeometry = new THREE.PlaneGeometry(1, 0.035);
+  const glowGeometry = new THREE.PlaneGeometry(1, 1.25);
+  const washGeometry = new THREE.PlaneGeometry(1, 0.8);
+
+  for (const r of rooms) {
+    const w = r.x1 - r.x0;
+    const d = r.z1 - r.z0;
+    const cx = (r.x0 + r.x1) / 2;
+    const cz = (r.z0 + r.z1) / 2;
+    const group = new THREE.Group();
+    group.name = `cove-${r.name}`;
+    group.userData.noMerge = false;
+    root.add(group);
+
+    // One cove per wall: edge = (length, centre, rotation about y, inward normal).
+    const edges: { len: number; x: number; z: number; ry: number; nx: number; nz: number }[] = [
+      { len: w, x: cx, z: r.z0, ry: 0, nx: 0, nz: 1 },
+      { len: w, x: cx, z: r.z1, ry: Math.PI, nx: 0, nz: -1 },
+      { len: d, x: r.x0, z: cz, ry: Math.PI / 2, nx: 1, nz: 0 },
+      { len: d, x: r.x1, z: cz, ry: -Math.PI / 2, nx: -1, nz: 0 },
+    ];
+    for (const e of edges) {
+      const lipOffset = 0.24;
+      const lip = new THREE.Mesh(lipGeometry, lipMaterial);
+      lip.scale.x = e.len - lipOffset * 1.2;
+      lip.position.set(e.x + e.nx * lipOffset, r.ceiling - 0.13, e.z + e.nz * lipOffset);
+      lip.rotation.y = e.ry;
+      lip.name = "cove-bulkhead-lip";
+      lip.userData.noMerge = false;
+      group.add(lip);
+
+      const strip = new THREE.Mesh(stripGeometry, stripMaterial);
+      strip.scale.x = e.len - lipOffset * 1.4;
+      strip.position.set(e.x + e.nx * 0.1, r.ceiling - 0.07, e.z + e.nz * 0.1);
+      strip.rotation.set(-Math.PI / 2, 0, e.ry);
+      strip.name = "concealed-ceiling-cove";
+      strip.userData.noMerge = false;
+      group.add(strip);
+
+      // Ceiling gradient: plane lies flat, bright edge against the wall.
+      const glow = new THREE.Mesh(glowGeometry, ceilingGlowMaterial);
+      glow.scale.x = e.len;
+      glow.position.set(e.x + e.nx * 0.625, r.ceiling - 0.012, e.z + e.nz * 0.625);
+      glow.rotation.set(-Math.PI / 2, 0, e.ry);
+      glow.name = "concealed-cove-soft-glow";
+      glow.userData.noMerge = false;
+      group.add(glow);
+
+      // Wall wash hanging just off the wall face below the cove.
+      const wash = new THREE.Mesh(washGeometry, wallWashMaterial);
+      wash.scale.x = e.len;
+      wash.position.set(e.x + e.nx * 0.015, r.ceiling - 0.55, e.z + e.nz * 0.015);
+      wash.rotation.y = e.ry;
+      wash.name = "concealed-cove-wall-wash";
+      wash.userData.noMerge = false;
+      group.add(wash);
+    }
+
+    if (r.light > 0) {
+      const light = new THREE.PointLight(0xffc48a, 0.0, Math.max(w, d) * 1.6, 1.8);
+      light.position.set(cx, r.ceiling - 0.3, cz);
+      light.name = `cove-wash-light-${r.name}`;
+      light.castShadow = false;
+      group.add(light);
+      lights.push({ light, base: 8.2 * r.light });
+    }
+  }
+
+  // Terrace pergola cove: a warm line under the sky-lounge beams.
+  const terraceCove = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.045), stripMaterial);
+  terraceCove.rotation.x = -Math.PI / 2;
+  terraceCove.position.set(3.2, F2 + 2.62, -5.1);
+  terraceCove.name = "terrace-concealed-cove";
+  terraceCove.userData.noMerge = false;
+  root.add(terraceCove);
+  const terraceGlow = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.2), ceilingGlowMaterial);
+  terraceGlow.rotation.set(-Math.PI / 2, 0, 0);
+  terraceGlow.position.set(3.2, F2 + 2.6, -4.5);
+  terraceGlow.name = "terrace-cove-soft-glow";
+  terraceGlow.userData.noMerge = false;
+  root.add(terraceGlow);
+
+  const levels: Record<DayMode, { ambient: number; hemi: number; strip: number; glow: number; wash: number; lamp: number }> = {
+    day: { ambient: 0.055, hemi: 0.085, strip: 0.55, glow: 0.26, wash: 0.16, lamp: 0.72 },
+    afternoon: { ambient: 0.085, hemi: 0.12, strip: 0.78, glow: 0.36, wash: 0.21, lamp: 1.0 },
+    night: { ambient: 0.12, hemi: 0.15, strip: 0.96, glow: 0.45, wash: 0.28, lamp: 1.5 },
+  };
+
+  // Lamps are handed to the world's practical-light budget, which multiplies
+  // each light's authored intensity by the time-of-day / slider factor.
+  const apply = (mode: DayMode) => {
+    const level = levels[mode];
+    warm.intensity = level.ambient;
+    coveFill.intensity = level.hemi;
+    stripMaterial.opacity = level.strip;
+    ceilingGlowMaterial.opacity = level.glow;
+    wallWashMaterial.opacity = level.wash;
+  };
+  for (const l of lights) l.light.intensity = l.base;
+  apply("afternoon");
+
+  return {
+    setMode(mode: DayMode) {
+      apply(mode);
+    },
+  };
+}
