@@ -144,7 +144,7 @@ export default function Experience({ onOpenPlans, startAt, onAutoStartConsumed, 
   const [tabletOpen, setTabletOpen] = useState(false);
   const [tabletUsed, setTabletUsed] = useState(false);
   const [songIndex, setSongIndex] = useState(0);
-  const [pose, setPose] = useState<LoungePose>({ nearSeat: false, nearTablet: false, seated: false, nearSwing: null, riding: null, nearTelescope: false, telescopeOpen: false, telescopeIndex: 0, telescopeName: "Moon", telescopeZoom: 1, snowPlay: false, nearBeach: false, nearSand: false, nearBeachSeat: false, beachSeated: false, wading: false });
+  const [pose, setPose] = useState<LoungePose>({ nearSeat: false, nearTablet: false, seated: false, nearSwing: null, riding: null, nearTelescope: false, telescopeOpen: false, telescopeIndex: 0, telescopeName: "Moon", telescopeZoom: 1, snowPlay: false, nearBeach: false, nearSand: false, nearBeachSeat: false, beachSeated: false, wading: false, swimming: false, swimBody: null });
   const changeTablet = useCallback((open: boolean) => {
     tabletOpenRef.current = open;
     engineRef.current?.setTabletOpen(open);
@@ -444,6 +444,7 @@ export default function Experience({ onOpenPlans, startAt, onAutoStartConsumed, 
           snow: (kind, volume) => amb.snow(kind, volume),
           sandcastle: () => amb.sandcastle(),
           waterSplash: (strength, pan) => amb.waterSplash(strength, pan),
+          underwaterBubbles: () => amb.underwaterBubbles(),
           cliffWave: (strength, pan) => amb.cliffWave(strength, pan),
         });
         const activeEngine = engine;
@@ -707,7 +708,7 @@ export default function Experience({ onOpenPlans, startAt, onAutoStartConsumed, 
               </div>
             )}
 
-            {!tabletOpen && !pose.telescopeOpen && (pose.nearSeat || pose.seated || pose.nearTablet || pose.nearSwing || pose.riding || pose.nearTelescope || pose.snowPlay || pose.nearBeach || pose.nearSand || pose.nearBeachSeat || pose.beachSeated) && (
+            {!tabletOpen && !pose.telescopeOpen && (pose.swimming || pose.nearSeat || pose.seated || pose.nearTablet || pose.nearSwing || pose.riding || pose.nearTelescope || pose.snowPlay || pose.nearBeach || pose.nearSand || pose.nearBeachSeat || pose.beachSeated) && (
               <div className="pointer-events-none absolute inset-x-0 bottom-[max(96px,calc(env(safe-area-inset-bottom)+88px))] z-30 flex flex-wrap justify-center gap-2 px-2">
                 {(pose.nearSwing || pose.riding) && (
                   <button className={`lounge-action ${pose.riding ? "stand" : ""}`} onClick={() => engineRef.current?.toggleSit()}>
@@ -733,6 +734,11 @@ export default function Experience({ onOpenPlans, startAt, onAutoStartConsumed, 
                   <button className="lounge-action" onClick={() => engineRef.current?.splashWater()}>
                     Splash the water &middot; Space
                   </button>
+                )}
+                {pose.swimming && (
+                  <div className="lounge-action" aria-hidden="true">
+                    Swimming the {pose.swimBody === "pool" ? "pool" : "bay reef"} &middot; Space rises &middot; C dives
+                  </div>
                 )}
                 {pose.nearTablet && <button className="lounge-action" onClick={openTablet}>Use the tablet &middot; T</button>}
                 {pose.nearTelescope && <button className="lounge-action" onClick={() => engineRef.current?.openTelescope()}>Look through telescope &middot; G</button>}

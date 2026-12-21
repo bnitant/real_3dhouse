@@ -4,6 +4,10 @@ export const COAST = {
   originZ: 6,
   waterLevel: 0.18,
   maxWadeDepth: 0.78,
+  /** Past this depth the walker starts swimming instead of wading. */
+  swimEnterDepth: 0.82,
+  /** Swimmable offshore limit (coast-local x); the reef lives inside it. */
+  swimOffshoreMax: 148,
   alongMin: 40,
   alongMax: 116,
   entryAlong: 69,

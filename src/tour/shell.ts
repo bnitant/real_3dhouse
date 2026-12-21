@@ -21,6 +21,7 @@ import type { Ctx } from "./context";
 import { curtains } from "./furniture";
 import { batchRigidPart } from './rigidBatch';
 import { box, cyl, group, planeMesh, rbox } from "./lib";
+import { CLUB_POOL } from "./poolLayout";
 
 type Axis = "x" | "z";
 type OpenKind = "door" | "window" | "arch";
@@ -981,7 +982,15 @@ export function buildShell(ctx: Ctx) {
   /* ---------------- support surfaces ---------------- */
   const W = ctx.world;
   // outer ground surface (edges of the walkable site)
-  W.floor(-52, 52, -32, 66, 0, "outer");
+  // Outer ground, with the clubhouse pool basin cut out so the sunken
+  // floor and entry steps are the support there — one slab at y=0 would
+  // let walkers stroll across the water on an invisible plane.
+  const phx0 = CLUB_POOL.x0 - 0.4, phx1 = CLUB_POOL.x1 + 0.4;
+  const phz0 = CLUB_POOL.z0 - 0.4, phz1 = CLUB_POOL.z1 + 0.4;
+  W.floor(-52, phx0, -32, 66, 0, "outer");
+  W.floor(phx1, 52, -32, 66, 0, "outer");
+  W.floor(phx0, phx1, -32, phz0, 0, "outer");
+  W.floor(phx0, phx1, phz1, 66, 0, "outer");
   // ground-floor interior
   W.floor(x0, x1, z0, z1, GY, "ground");
   // first floor

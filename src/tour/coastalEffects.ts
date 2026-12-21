@@ -191,7 +191,89 @@ export function buildCoastalEffects(ctx: Ctx, root: THREE.Group, softMap: THREE.
     alphaArr[i] = 0;
   };
 
+  /* ------------------------------------------------------------------ */
+  /* Bioluminescent plankton: disturbance wakes that glow electric     */
+  /* cyan at night — every footstep, stroke and splash through the     */
+  /* surf leaves a glittering trail, exactly like the real thing.      */
+  /* ------------------------------------------------------------------ */
+  const glowCount = 1600;
+  const glowPos = new Float32Array(glowCount * 3).fill(-1000);
+  const glowVel = new Float32Array(glowCount * 3);
+  const glowLife = new Float32Array(glowCount);
+  const glowTotal = new Float32Array(glowCount).fill(1);
+  const glowAlpha = new Float32Array(glowCount);
+  const glowData = new Float32Array(glowCount * 3); // size, seed, strength
+  const glowGeo = new THREE.BufferGeometry();
+  glowGeo.setAttribute("position", new THREE.BufferAttribute(glowPos, 3).setUsage(THREE.DynamicDrawUsage));
+  glowGeo.setAttribute("aLife", new THREE.BufferAttribute(glowAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+  glowGeo.setAttribute("aData", new THREE.BufferAttribute(glowData, 3).setUsage(THREE.DynamicDrawUsage));
+  const glowMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uNight: { value: 0 }, uMap: { value: softMap } },
+    vertexShader: `
+      attribute float aLife;
+      attribute vec3 aData;
+      uniform float uTime, uNight;
+      varying float vAlpha;
+      varying float vSeed;
+      void main() {
+        vSeed = aData.y;
+        float twinkle = 0.55 + 0.45 * sin(uTime * (2.0 + aData.y * 3.0) + aData.y * 61.0);
+        vAlpha = aLife * uNight * twinkle * aData.z;
+        vec3 p = position;
+        p.y += sin(uTime * 1.7 + aData.y * 40.0) * 0.02;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = clamp(aData.x * 700.0 / max(0.6, -mv.z), 1.0, 13.0);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform sampler2D uMap;
+      varying float vAlpha;
+      varying float vSeed;
+      void main() {
+        float a = texture2D(uMap, gl_PointCoord).a * vAlpha;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(vec3(0.16, 0.78, 1.2), a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const glowPts = new THREE.Points(glowGeo, glowMat);
+  glowPts.name = "bioluminescent-plankton-wake";
+  glowPts.frustumCulled = false;
+  glowPts.visible = false;
+  glowPts.renderOrder = 7;
+  root.add(glowPts);
+  let glowCursor = 0;
+  let lastNight = 0;
+
+  function emitGlow(x: number, z: number, strength: number, dirX = 1, dirZ = 0) {
+    if (lastNight < 0.25) return;
+    const s = THREE.MathUtils.clamp(strength, 0.4, 1.8);
+    const count = Math.round(30 * s);
+    const dirLen = Math.hypot(dirX, dirZ);
+    const dx = dirLen > 0.001 ? dirX / dirLen : 1;
+    const dz = dirLen > 0.001 ? dirZ / dirLen : 0;
+    for (let j = 0; j < count; j++) {
+      const i = glowCursor++ % glowCount;
+      const angle = rnd() * Math.PI * 2;
+      const radius = Math.pow(rnd(), 0.6) * 0.85 * s;
+      glowPos[i * 3] = x + Math.cos(angle) * radius + dx * rnd() * 0.5;
+      glowPos[i * 3 + 1] = COAST.waterLevel + 0.015 + rnd() * 0.03;
+      glowPos[i * 3 + 2] = z + Math.sin(angle) * radius + dz * rnd() * 0.5;
+      // Drift shoreward with the wash and spread out behind the swimmer.
+      glowVel[i * 3] = -0.12 - rnd() * 0.2 + (rnd() - 0.5) * 0.25;
+      glowVel[i * 3 + 1] = 0;
+      glowVel[i * 3 + 2] = (rnd() - 0.5) * 0.3 - dz * 0.15;
+      glowTotal[i] = 2.4 + rnd() * 2.8;
+      glowLife[i] = glowTotal[i];
+      glowAlpha[i] = 0;
+      glowData.set([0.007 + rnd() * 0.018, rnd(), 0.7 + rnd() * 0.7], i * 3);
+    }
+    glowGeo.attributes.aData.needsUpdate = true;
+  }
+
   return {
+    emitGlow,
     splash(x: number, z: number, strength: number, dirX = 1, dirZ = 0) {
       emitted++;
       const s = THREE.MathUtils.clamp(strength, 0.4, 1.6);
@@ -235,6 +317,35 @@ export function buildCoastalEffects(ctx: Ctx, root: THREE.Group, softMap: THREE.
       sprayMat.uniforms.uTime.value = t;
       sprayMat.uniforms.uNight.value = night;
       splashMat.uniforms.uNight.value = night;
+      lastNight = night;
+      glowMat.uniforms.uTime.value = t;
+      glowMat.uniforms.uNight.value = night;
+      {
+        let glowActive = false;
+        const gstep = Math.min(dt, 0.05);
+        for (let i = 0; i < glowCount; i++) {
+          if (glowLife[i] <= 0) continue;
+          glowActive = true;
+          glowLife[i] -= gstep;
+          const drag = Math.max(0, 1 - 0.55 * gstep);
+          glowVel[i * 3] *= drag;
+          glowVel[i * 3 + 2] *= drag;
+          glowPos[i * 3] += glowVel[i * 3] * gstep;
+          glowPos[i * 3 + 2] += glowVel[i * 3 + 2] * gstep;
+          if (glowLife[i] <= 0) {
+            glowAlpha[i] = 0;
+            glowPos[i * 3 + 1] = -1000;
+            continue;
+          }
+          const ageFrac = 1 - glowLife[i] / glowTotal[i];
+          glowAlpha[i] = Math.min(1, ageFrac / 0.08) * Math.min(1, (glowLife[i] / glowTotal[i]) / 0.45);
+        }
+        glowPts.visible = glowActive && night > 0.03;
+        if (glowActive) {
+          glowGeo.attributes.position.needsUpdate = true;
+          glowGeo.attributes.aLife.needsUpdate = true;
+        }
+      }
       for (let j = 0; j < CLIFF_IMPACTS.length; j++) {
         const hit = CLIFF_IMPACTS[j];
         const cycle = Math.floor((t - hit.phase) / SURF_PERIOD);
@@ -284,6 +395,11 @@ export function buildCoastalEffects(ctx: Ctx, root: THREE.Group, softMap: THREE.
       }
       spray.visible = px < 1e5 && Math.hypot(px - 77, pz - 102) < 160;
     },
-    diagnostics: () => ({ emittedSplashes: emitted, activeDroplets: life.filter((v) => v > 0).length, cliffImpacts: cycles }),
+    diagnostics: () => ({
+      emittedSplashes: emitted,
+      activeDroplets: life.filter((v) => v > 0).length,
+      activeGlow: glowLife.filter((v) => v > 0).length,
+      cliffImpacts: cycles,
+    }),
   };
 }

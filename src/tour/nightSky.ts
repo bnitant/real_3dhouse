@@ -997,8 +997,8 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
   ];
   for (let layer = 0; layer < auroraLayers.length; layer++) {
     const config = auroraLayers[layer];
-    const columns = 144;
-    const rows = 16;
+    const columns = 220;
+    const rows = 20;
     const positions = new Float32Array((columns + 1) * (rows + 1) * 3);
     const uv = new Float32Array((columns + 1) * (rows + 1) * 2);
     const indices: number[] = [];
@@ -1044,17 +1044,25 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
       fragmentShader: `varying vec2 vUv; uniform float time; uniform float speed; uniform float phase; uniform float strength; uniform vec3 tint; uniform vec3 topTint;
         void main() { float at = time * speed + phase;
           float v = vUv.y;
-          float folds = sin(vUv.x * 71.0 + sin(vUv.x * 17.0 + at * 0.27) * 4.0 + at * 0.43);
+          // Fade the fine stripe detail out as it minifies: at 250 cycles per
+          // ribbon the stripes aliased into dotted black-looking moiré arcs
+          // along every curtain border on real GPUs.
+          float fw = fwidth(vUv.x * 160.0);
+          float detailFade = 1.0 - smoothstep(0.55, 1.5, fw);
+          float folds = sin(vUv.x * 42.0 + sin(vUv.x * 13.0 + at * 0.27) * 4.0 + at * 0.43);
           folds = pow(0.5 + 0.5 * folds, 2.4);
-          float rays = sin(vUv.x * 250.0 + sin(vUv.x * 37.0 - at * 0.23) * 3.0 + at * 0.12) * 0.5 + 0.5;
+          float rays = sin(vUv.x * 95.0 + sin(vUv.x * 29.0 - at * 0.23) * 3.0 + at * 0.12) * 0.5 + 0.5;
           rays *= rays;
-          float strands = sin(vUv.x * 142.0 + at * 0.16) * 0.5 + 0.5;
-          // Sharp bright lower border, long soft fade towards the top of the curtain.
-          float across = smoothstep(0.0, 0.09, v) * pow(1.0 - v, 1.45) * 1.75;
-          float along = smoothstep(0.0, 0.1, vUv.x) * (1.0 - smoothstep(0.9, 1.0, vUv.x));
+          float strands = sin(vUv.x * 64.0 + at * 0.16) * 0.5 + 0.5;
+          // Wide, noise-eroded edges: the old 0.09 smoothstep printed the
+          // ribbon silhouette as a hard straight cut across the sky.
+          float edgeErode = 0.62 + 0.38 * (0.5 + 0.5 * sin(vUv.x * 57.0 - at * 0.31 + sin(vUv.x * 23.0 + at * 0.17) * 2.2));
+          float across = smoothstep(0.0, 0.2, v) * pow(1.0 - v, 1.8) * 1.6;
+          across *= mix(1.0, edgeErode, smoothstep(0.22, 0.0, v) + smoothstep(0.75, 1.0, v));
+          float along = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
           float shimmer = 0.74 + 0.26 * sin(at * 0.5 + vUv.x * 19.0);
           float surge = 0.8 + 0.2 * sin(at * 0.17 + phase * 2.0);
-          float alpha = (0.15 + folds * 0.6 + strands * 0.08 + rays * 0.2 * (0.35 + v)) * across * along * shimmer * surge * strength;
+          float alpha = (0.15 + folds * 0.6 + strands * 0.08 * detailFade + rays * 0.2 * (0.35 + v) * detailFade) * across * along * shimmer * surge * strength;
           vec3 col = mix(tint, topTint, smoothstep(0.22, 0.92, v));
           gl_FragColor = vec4(col * (0.8 + 0.55 * (1.0 - v)), alpha);
         }`,

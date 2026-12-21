@@ -73,7 +73,7 @@ export const destinations = [
     second: "Beach.",
     name: "Crystal beach",
     category: "Sand & surf",
-    text: "A mountain-side bay with rolling ocean swells, granite cliffs and soft sand. Wade into the safe shallows and watch your footsteps glow after dark.",
+    text: "A mountain-side bay with rolling ocean swells, granite cliffs and grainy sand. Wade out, keep swimming over the coral reef, and at night every stroke sets the surf glowing bioluminescent blue.",
     mode: "day",
   },
   {

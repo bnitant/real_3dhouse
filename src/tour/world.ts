@@ -5,7 +5,7 @@ import { clamp, createMaterials, damp, textures } from "./lib";
 import { buildShell } from "./shell";
 import { buildGroundFloor } from "./roomsGround";
 import { buildFirstFloor } from "./roomsUpper";
-import { buildSite } from "./site";
+import { buildSite, type PoolController } from "./site";
 import { buildLuxury } from "./luxury";
 import { buildNightSky, type NightSky } from "./nightSky";
 import { buildWeather, type Weather } from "./weather";
@@ -161,6 +161,8 @@ export interface BuiltWorld {
   airplanes: AirplanesController;
   /** Interactive sand, ocean, footprints, castles and beach seating. */
   beach: BeachController;
+  /** Clubhouse pool: swim bounds + stroke splash rings. */
+  pool: PoolController;
   setTimeOfDay(mode: DayMode): void;
   getTimeOfDay(): DayMode;
   setAdjust(a: Partial<Adjust>): void;
@@ -300,7 +302,7 @@ export function buildWorld(
   }
   buildGroundFloor(ctx);
   buildFirstFloor(ctx);
-  buildSite(ctx);
+  const pool = buildSite(ctx);
   buildLuxury(ctx);
   const coveLighting = buildCoveLighting(ctx);
   buildEverywhereBotany(ctx);
@@ -646,6 +648,7 @@ export function buildWorld(
     sky,
     airplanes,
     beach,
+    pool,
     setTimeOfDay,
     getTimeOfDay: () => mode,
     setAdjust: (a) => {

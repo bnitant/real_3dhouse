@@ -48,6 +48,23 @@ test("seabed slopes continuously into a 78 cm safe-wading boundary", () => {
   assert.ok(coast.waterDepth(deep.x, deep.z) > coast.COAST.maxWadeDepth);
 });
 
+test("swim entry starts just past the wading limit, so walkers never hit an invisible wall", () => {
+  assert.ok(coast.COAST.swimEnterDepth > coast.COAST.maxWadeDepth, "swimming begins beyond the wading cap");
+  assert.ok(coast.COAST.swimEnterDepth < coast.COAST.maxWadeDepth + 0.12, "the hand-off is seamless (no dead band)");
+  const along = 69, shore = coast.shoreX(along);
+  // Offshore walk: depth crosses the swim threshold within a step of the wading cap.
+  let crossedAt = null;
+  for (let d = 0; d < 20; d += 0.05) {
+    const p = coast.coastToWorld(shore + d, along);
+    if (coast.waterDepth(p.x, p.z) > coast.COAST.swimEnterDepth) { crossedAt = d; break; }
+  }
+  assert.ok(crossedAt !== null && crossedAt < 12, "swim threshold is reachable by walking straight out");
+  // Seabed stays finite and walkable-depth monotonic out to the reef.
+  const far = coast.coastToWorld(shore + 40, along);
+  assert.ok(Number.isFinite(coast.beachHeight(shore + 40, along)));
+  assert.ok(coast.waterDepth(far.x, far.z) > 3, "reef depths are properly deep");
+});
+
 test("flat district floors cannot cover the shallows or bypass the depth barrier", () => {
   const world = new CollisionWorld();
   world.floor(-190, 130, -60, 125, 0, "outer");

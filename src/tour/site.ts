@@ -28,6 +28,12 @@ import { poissonDisk2D } from "./pilotMath";
 import { addPlanarMirror, applySubsurface, applyTextureSplatting, createFlowWaterMaterial } from "./realism";
 import { addRealisticBush } from "./bushSystem";
 import { buildParkMountainAndWaterfall } from "./parkWaterfall";
+import { CLUB_POOL } from "./poolLayout";
+
+export interface PoolController {
+  splash(x: number, z: number, strength?: number): void;
+  info: typeof CLUB_POOL;
+}
 import { batchRigidPart } from './rigidBatch';
 
 const PX0 = sx(0);
@@ -1255,6 +1261,62 @@ function neighbourVilla(
   void G;
 }
 
+/** Aqua mosaic tile for the pool basin walls. */
+function poolMosaicTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const g = canvas.getContext("2d")!;
+  const rnd = makeRng(717);
+  g.fillStyle = "#cfe9ea";
+  g.fillRect(0, 0, 256, 256);
+  const tile = 16;
+  for (let y = 0; y < 256; y += tile) {
+    for (let x = 0; x < 256; x += tile) {
+      const l = 52 + rnd() * 14;
+      g.fillStyle = `hsl(${188 + rnd() * 10}, ${38 + rnd() * 14}%, ${l}%)`;
+      g.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+      if (rnd() > 0.86) {
+        g.fillStyle = "hsla(210, 30%, 92%, 0.5)";
+        g.fillRect(x + 2, y + 2, tile - 4, 3);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 2);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Pale tiled pool floor with painted lane lines and end crosses. */
+function poolFloorTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 256;
+  const g = canvas.getContext("2d")!;
+  const rnd = makeRng(919);
+  g.fillStyle = "#dceff0";
+  g.fillRect(0, 0, 1024, 256);
+  const tile = 32;
+  for (let y = 0; y < 256; y += tile) {
+    for (let x = 0; x < 1024; x += tile) {
+      g.fillStyle = `hsl(186, ${26 + rnd() * 10}%, ${80 + rnd() * 8}%)`;
+      g.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+    }
+  }
+  g.fillStyle = "rgba(8,84,104,0.9)";
+  for (const fy of [0.25, 0.5, 0.75]) {
+    g.fillRect(36, fy * 256 - 5, 1024 - 72, 10);
+    g.fillRect(30, fy * 256 - 17, 12, 34);
+    g.fillRect(1024 - 42, fy * 256 - 17, 12, 34);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 function parkAndClub(ctx: Ctx) {
   const G = groundMats();
   const M = ctx.mats;
@@ -1353,34 +1415,139 @@ function parkAndClub(ctx: Ctx) {
   const signTex = canvasText(signText);
   const signMat = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, toneMapped: false });
   planeMesh(ctx.root, 4.2, 0.62, signMat, cbx - 3.0, 4.54, cbz - cbd / 2 - 1.48, 0, Math.PI);
-  // swimming pool between club and road
-  const pX0 = 7.2;
-  const pX1 = 23.2;
-  const pZ0 = WALK_S1 + 0.55;
-  const pZ1 = pZ0 + 3.7;
-  box(ctx.root, pX1 - pX0 + 0.7, 0.22, pZ1 - pZ0 + 0.7, M.linenWhite, (pX0 + pX1) / 2, 0.11, (pZ0 + pZ1) / 2, { cast: false });
-  const poolWater = createFlowWaterMaterial({ deep: 0x0a5b75, shallow: 0x38aec4, speed: 0.95, scale: 5.5, opacity: 1 });
-  const water = plane(ctx, poolWater, pX0, pX1, pZ0, pZ1, 0.235);
+  // Swimming pool between club and road: a real sunken basin you can dive
+  // into and swim laps in — tiled floor with lane lines, entry steps at the
+  // west end, a submerged bench and a chrome ladder at the east end.
+  const P = CLUB_POOL;
+  const pX0 = P.x0, pX1 = P.x1, pZ0 = P.z0, pZ1 = P.z1;
+  const poolW = pX1 - pX0, poolD = pZ1 - pZ0;
+  const apron = 1.7;
+  const deckMat = G.pavers;
+  const apronBox = (x0: number, x1: number, z0: number, z1: number) => {
+    box(ctx.root, x1 - x0, P.deckY + 0.06, z1 - z0, deckMat, (x0 + x1) / 2, (P.deckY - 0.06) / 2, (z0 + z1) / 2, { cast: false });
+    ctx.world.floor(x0, x1, z0, z1, P.deckY, "outer");
+  };
+  apronBox(pX0 - apron, pX1 + apron, pZ0 - apron, pZ0);
+  apronBox(pX0 - apron, pX1 + apron, pZ1, pZ1 + apron);
+  apronBox(pX0 - apron, pX0, pZ0, pZ1);
+  apronBox(pX1, pX1 + apron, pZ0, pZ1);
+  // Pale stone coping around the rim.
+  const copingMat = M.stone;
+  const copingH = 0.045;
+  const coping = (x0: number, x1: number, z0: number, z1: number) => {
+    box(ctx.root, x1 - x0, copingH, z1 - z0, copingMat, (x0 + x1) / 2, P.deckY + copingH / 2 - 0.012, (z0 + z1) / 2, { cast: false });
+  };
+  coping(pX0 - 0.34, pX1 + 0.34, pZ0 - 0.34, pZ0 + 0.02);
+  coping(pX0 - 0.34, pX1 + 0.34, pZ1 - 0.02, pZ1 + 0.34);
+  coping(pX0 - 0.34, pX0 + 0.02, pZ0, pZ1);
+  coping(pX1 - 0.02, pX1 + 0.34, pZ0, pZ1);
+  // Basin walls + floor.
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: poolMosaicTexture(), roughness: 0.32, envMapIntensity: 0.5,
+  });
+  const wallH = P.deckY - P.floorY + 0.08;
+  const wallY = (P.deckY + P.floorY) / 2;
+  const wallBox = (w: number, d: number, x: number, z: number) => {
+    const m = box(ctx.root, w, wallH, d, wallMat, x, wallY, z, { cast: false });
+    m.receiveShadow = true;
+  };
+  wallBox(poolW + 0.12, 0.08, (pX0 + pX1) / 2, pZ0 + 0.02);
+  wallBox(poolW + 0.12, 0.08, (pX0 + pX1) / 2, pZ1 - 0.02);
+  wallBox(0.08, poolD, pX0 + 0.02, (pZ0 + pZ1) / 2);
+  wallBox(0.08, poolD, pX1 - 0.02, (pZ0 + pZ1) / 2);
+  const poolFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(poolW + 0.16, poolD + 0.16),
+    new THREE.MeshStandardMaterial({ map: poolFloorTexture(), roughness: 0.38, envMapIntensity: 0.45 }),
+  );
+  poolFloor.rotation.x = -Math.PI / 2;
+  poolFloor.position.set((pX0 + pX1) / 2, P.floorY, (pZ0 + pZ1) / 2);
+  poolFloor.receiveShadow = true;
+  poolFloor.name = "clubhouse-pool-floor";
+  ctx.root.add(poolFloor);
+  ctx.world.floor(pX0, pX1, pZ0, pZ1, P.floorY, "outer");
+  // Entry steps at the west end (walkable down into chest-deep water).
+  const stepTops = [P.deckY - 0.42, P.deckY - 0.84, P.deckY - 1.26];
+  const stepEdges = [pX0, pX0 + 0.57, pX0 + 1.18, P.stepsX];
+  for (let i = 0; i < 3; i++) {
+    const top = stepTops[i];
+    const sx0 = stepEdges[i], sx1 = stepEdges[i + 1];
+    const h = top - P.floorY;
+    box(ctx.root, sx1 - sx0 + 0.04, h, poolD - 0.04, wallMat, (sx0 + sx1) / 2, P.floorY + h / 2, (pZ0 + pZ1) / 2, { cast: false });
+    ctx.world.floor(sx0, sx1, pZ0, pZ1, top, "outer");
+  }
+  // Submerged bench along the north wall.
+  {
+    const bx0 = P.stepsX, bx1 = pX1 - 0.3;
+    const h = P.benchY - P.floorY;
+    box(ctx.root, bx1 - bx0, h, 0.56, wallMat, (bx0 + bx1) / 2, P.floorY + h / 2, pZ0 + 0.34, { cast: false });
+    ctx.world.floor(bx0, bx1, pZ0 + 0.06, pZ0 + 0.62, P.benchY, "outer");
+  }
+  // Chrome ladder at the east end.
+  {
+    const ladderZs = [pZ1 - 0.95, pZ1 - 0.5];
+    for (const lz of ladderZs) {
+      cyl(ctx.root, 0.026, 0.026, P.deckY - P.floorY + 0.55, M.steel, pX1 - 0.2, (P.deckY + P.floorY) / 2 + 0.18, lz, { seg: 10, cast: false });
+    }
+    for (let i = 0; i < 5; i++) {
+      const rung = cyl(ctx.root, 0.02, 0.02, Math.abs(ladderZs[1] - ladderZs[0]), M.steel, pX1 - 0.2, P.floorY + 0.35 + i * 0.34, (ladderZs[0] + ladderZs[1]) / 2, { seg: 8, cast: false });
+      rung.rotation.x = Math.PI / 2;
+    }
+  }
+  const poolWater = createFlowWaterMaterial({ deep: 0x0a5b75, shallow: 0x42b8cc, speed: 0.95, scale: 5.5, opacity: 0.92 });
+  const water = plane(ctx, poolWater, pX0, pX1, pZ0, pZ1, P.waterY);
   water.name = "clubhouse-pool-flow-water";
   water.receiveShadow = true;
-  ctx.world.box(pX0 - 0.1, pX1 + 0.1, pZ0 - 0.1, pZ1 + 0.1, 0, 0.35, "pool");
-  // Lane markings: flush pale strips just under the surface sheen. The old
-  // raised dark-teal boxes sat proud of the opaque water and rendered as
-  // three black cords stretched across the pool.
-  const laneMat = new THREE.MeshStandardMaterial({ color: 0xd9f2f4, roughness: 0.5, transparent: true, opacity: 0.5, depthWrite: false });
-  for (let i = 1; i < 4; i++) {
-    const lane = new THREE.Mesh(new THREE.PlaneGeometry(pX1 - pX0 - 0.6, 0.16), laneMat);
-    lane.rotation.x = -Math.PI / 2;
-    lane.position.set((pX0 + pX1) / 2, 0.239, pZ0 + (i / 4) * (pZ1 - pZ0));
-    lane.receiveShadow = false;
-    lane.renderOrder = 2;
-    lane.name = "clubhouse-pool-lane-marking";
-    ctx.root.add(lane);
+  // Rim colliders keep walkers out of the basin except over the west steps.
+  ctx.world.box(pX0 - 0.12, pX1 + 0.12, pZ0 - 0.14, pZ0 + 0.04, P.floorY, P.deckY + 0.05, "pool rim");
+  ctx.world.box(pX0 - 0.12, pX1 + 0.12, pZ1 - 0.04, pZ1 + 0.14, P.floorY, P.deckY + 0.05, "pool rim");
+  ctx.world.box(pX1 - 0.04, pX1 + 0.14, pZ0 - 0.12, pZ1 + 0.12, P.floorY, P.deckY + 0.05, "pool rim");
+  // Expanding splash rings for strokes (driven by the engine through the
+  // PoolController returned from buildSite).
+  const ringPool: { mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; born: number; strength: number }[] = [];
+  for (let i = 0; i < 10; i++) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.82, 1, 40),
+      new THREE.MeshBasicMaterial({ color: 0xe2f7ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = P.waterY + 0.015;
+    ring.visible = false;
+    ring.renderOrder = 5;
+    ring.name = "clubhouse-pool-splash-ring";
+    ctx.root.add(ring);
+    ringPool.push({ mesh: ring, born: -10, strength: 1 });
   }
+  let ringCursor = 0;
+  let poolClock = 0;
+  ctx.anim.push({
+    update(t) {
+      poolClock = t;
+      for (const r of ringPool) {
+        const age = t - r.born;
+        if (age < 0 || age > 1.3) { r.mesh.visible = false; continue; }
+        const k = age / 1.3;
+        const s = (0.25 + k * 2.1) * r.strength;
+        r.mesh.scale.set(s, s, s);
+        r.mesh.material.opacity = 0.55 * (1 - k) * (1 - k);
+        r.mesh.visible = true;
+      }
+    },
+  });
+  const poolController: PoolController = {
+    info: P,
+    splash(x, z, strength = 1) {
+      const r = ringPool[ringCursor++ % ringPool.length];
+      r.mesh.position.x = x;
+      r.mesh.position.z = z;
+      r.born = poolClock;
+      r.strength = THREE.MathUtils.clamp(strength, 0.5, 1.8);
+      ctx.sfx?.waterSplash?.(strength, 0);
+    },
+  };
   // loungers / umbrellas
   for (let i = 0; i < 4; i++) {
     const lx = pX0 + 1.4 + i * 4.0;
-    const g = group(ctx.root, lx, 0.02, pZ1 + 1.1, 0.0);
+    const g = group(ctx.root, lx, P.deckY, pZ1 + 1.1, 0.0);
     rbox(g, 0.7, 0.08, 1.7, M.linenWhite, 0, 0.36, 0, 0.03);
     box(g, 0.7, 0.35, 0.08, M.brassDark, 0, 0.52, 0.82, { rx: 0.6, cast: false });
     box(g, 0.04, 0.4, 0.04, M.brassDark, 0, 0.2, 0, {});
@@ -1395,6 +1562,7 @@ function parkAndClub(ctx: Ctx) {
   tree(ctx, 6.0, 42.5, 1.2, "plain", false);
   tree(ctx, 30.5, 32.0, 1.05, "frangipani", false);
   void G;
+  return poolController;
 }
 
 function canvasText(text: string) {
@@ -1431,8 +1599,16 @@ export function buildSite(ctx: Ctx) {
 
   // Ground base under the whole district so the horizon never shows a seam.
   // Leave the coastal basin open: a flat earth plane here would hide the
-  // shallow seabed and make the clear water look opaque.
-  plane(ctx, G.earth, -128, 92, -62, 47, -0.06);
+  // shallow seabed and make the clear water look opaque. The club pool
+  // basin is likewise cut out so its sunken floor stays open to swimmers.
+  {
+    const hx0 = CLUB_POOL.x0 - 0.4, hx1 = CLUB_POOL.x1 + 0.4;
+    const hz0 = CLUB_POOL.z0 - 0.4, hz1 = CLUB_POOL.z1 + 0.4;
+    plane(ctx, G.earth, -128, 92, -62, hz0, -0.06);
+    plane(ctx, G.earth, -128, 92, hz1, 47, -0.06);
+    plane(ctx, G.earth, -128, hx0, hz0, hz1, -0.06);
+    plane(ctx, G.earth, hx1, 92, hz0, hz1, -0.06);
+  }
   plane(ctx, G.earth, -190, -49, 47, 125, -0.06);
   plane(ctx, G.earth, 29, 130, 47, 60, -0.06);
   // Avenue trees sit on the park verge and beside the neighbouring frontages — never on a footpath.
@@ -1481,7 +1657,7 @@ export function buildSite(ctx: Ctx) {
   neighbourVilla(ctx, 22, 9.5, PZ1, M.exteriorAccent, M.exterior, 3, 202);
   neighbourVilla(ctx, -42, 9.0, PZ1, M.exterior, M.plaster, 2, 203);
   neighbourVilla(ctx, 42, 9.0, PZ1, M.plaster, M.exteriorAccent, 2, 204);
-  parkAndClub(ctx);
+  const pool = parkAndClub(ctx);
 
   // The loose stone block that used to sit in the gateway is gone; the address
   // now lives on the pier itself, where nothing can walk into it.
@@ -1511,5 +1687,6 @@ export function buildSite(ctx: Ctx) {
   void GX;
   void GY;
   void S;
+  return pool;
 }
 

@@ -17,6 +17,7 @@ import { buildWorld, type Adjust, type BuiltWorld, type DayMode } from "./world"
 import type { SoundHooks, SwingRide } from "./context";
 import { StillViewCache } from './stillViewCache';
 import { COAST } from "./coastLayout";
+import { CLUB_POOL, inPool, poolDepthAt, poolFloorAt } from "./poolLayout";
 import { VolumetricPipeline } from "./volumetric";
 
 export type StepSurface = "indoor" | "outdoor" | "stairs" | "snow" | "sand";
@@ -28,6 +29,8 @@ export interface LoungePose {
   telescopeName: string; telescopeZoom: number; snowPlay: boolean;
   nearBeach: boolean; nearSand: boolean; nearBeachSeat: boolean; beachSeated: boolean;
   wading: boolean;
+  swimming: boolean;
+  swimBody: "ocean" | "pool" | null;
 }
 
 /**
@@ -105,6 +108,7 @@ interface PlayerState {
   bob: number;
   vx: number;
   vz: number;
+  vy: number;
 }
 
 type Mode = "attract" | "fpv";
@@ -172,6 +176,7 @@ export class TourEngine {
     bob: 0,
     vx: 0,
     vz: 0,
+    vy: 0,
   };
   private keys = new Set<string>();
   private touchMove = { x: 0, y: 0 };
@@ -199,7 +204,15 @@ export class TourEngine {
   private readonly swingWorldEye = new THREE.Vector3();
   private tabletOpen = false;
   private poseKey = -1;
-  private wadeLimitNoticeAt = -10;
+  private swimMode: "none" | "ocean" | "pool" = "none";
+  private swimEnteredAt = -10;
+  private swimPhase = 0;
+  private swimStrokeMark = 0;
+  private exhaleAt = 0;
+  private swimNoticeAt = -10;
+  private swimSubmersion = 0;
+  private wasSubmerged = false;
+  private fogAbove = { color: new THREE.Color(0xdfe3d3), near: 70, far: 178 };
 
   private handleResize = () => {
     const w = Math.max(1, this.container.clientWidth || window.innerWidth);
@@ -259,6 +272,12 @@ export class TourEngine {
     if (this.mode !== "fpv" || this.tabletOpen || e.altKey || e.ctrlKey || e.metaKey) return;
     if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable=true], [role=dialog]')) return;
     const k = e.key.toLowerCase();
+    if (this.swimMode !== "none" && !this.telescopeOpen && (k === " " || k === "c")) {
+      // While swimming, Space rises to the surface and C dives.
+      this.keys.add(k);
+      e.preventDefault();
+      return;
+    }
     if (k === " " && !e.repeat && !this.telescopeOpen && this.built.beach.waterDepth(this.player.x, this.player.z) > .025) {
       e.preventDefault();
       this.splashWater();
@@ -503,6 +522,9 @@ export class TourEngine {
 
   returnToOverview() {
     this.closeTelescope();
+    this.swimMode = "none";
+    this.player.vy = 0;
+    this.swimSubmersion = 0;
     if (this.seated || this.beachSeated || this.swingRide) this.standUp();
     this.mode = "attract";
     this.keys.clear();
@@ -518,6 +540,9 @@ export class TourEngine {
 
   teleport(stop: TeleportStop, silent = false) {
     this.closeTelescope();
+    this.swimMode = "none";
+    this.player.vy = 0;
+    this.swimSubmersion = 0;
     if (this.seated || this.beachSeated || this.swingRide) this.standUp();
     const ref = stop.floor;
     const candidates: [number, number][] = [
@@ -581,9 +606,13 @@ export class TourEngine {
       return;
     }
     const base = source === "touch" ? 0.0058 : source === "drag" ? 0.0052 : 0.0038;
-    const sens = base * this.feel.look;
+    // Moving through water drags the view a little, and a swimmer may look
+    // far enough down to aim a dive (or straight up at the surface).
+    const submerged = this.swimMode !== "none" && this.swimSubmersion > 0.05;
+    const sens = base * this.feel.look * (submerged ? 0.62 : 1);
+    const pitchLim = this.swimMode !== "none" ? 1.45 : 1.2;
     this.player.targetYaw -= cdx * sens;
-    this.player.targetPitch = clamp(this.player.targetPitch - cdy * sens, -1.2, 1.2);
+    this.player.targetPitch = clamp(this.player.targetPitch - cdy * sens, -pitchLim, pitchLim);
   }
 
   requestLook() {
@@ -673,7 +702,7 @@ export class TourEngine {
   setRayTracing(on: boolean) { this.stillView?.invalidate();this.built.setRayTracing(on); }
   get measuredFps() { return this.drawFps; }
   get wadingDepth() { return this.built.beach.waterDepth(this.player.x, this.player.z); }
-  getRenderStats() { return {...this.built.getDiagnostics(), software:this.softwareGL, cachedView:!!this.stillView?.active, fps:this.drawFps, calls:this.renderer.info.render.calls, triangles:this.renderer.info.render.triangles, renderScale:this.renderScale, volumetric:!!this.volumetric?.active}; }
+  getRenderStats() { return {...this.built.getDiagnostics(), software:this.softwareGL, cachedView:!!this.stillView?.active, fps:this.drawFps, calls:this.renderer.info.render.calls, triangles:this.renderer.info.render.triangles, renderScale:this.renderScale, volumetric:!!this.volumetric?.active, swimming:this.swimMode, submersion:this.swimSubmersion}; }
 
   getLoungePose(): LoungePose {
     const p = this.player;
@@ -704,7 +733,9 @@ export class TourEngine {
       nearSand,
       nearBeachSeat,
       beachSeated: this.beachSeated,
-      wading: this.built.beach.waterDepth(p.x, p.z) > .025,
+      wading: this.swimMode === "none" && this.built.beach.waterDepth(p.x, p.z) > .025,
+      swimming: this.swimMode !== "none",
+      swimBody: this.swimMode === "ocean" ? "ocean" : this.swimMode === "pool" ? "pool" : null,
     };
   }
 
@@ -722,7 +753,8 @@ export class TourEngine {
       32 * (pose.riding === "garden" ? 1 : pose.riding === "terrace" ? 2 : 0) +
       128 * +pose.nearTelescope + 256 * +pose.telescopeOpen + pose.telescopeIndex * 1024 +
       8192 * +pose.snowPlay + 16384 * Math.round(pose.telescopeZoom * 10) +
-      32768 * +pose.nearBeachSeat + 65536 * +pose.beachSeated + 131072 * +pose.nearSand + 262144 * +pose.nearBeach + 524288 * +pose.wading;
+      32768 * +pose.nearBeachSeat + 65536 * +pose.beachSeated + 131072 * +pose.nearSand + 262144 * +pose.nearBeach + 524288 * +pose.wading +
+      1048576 * (pose.swimBody === "ocean" ? 1 : pose.swimBody === "pool" ? 2 : 0);
     if (key === this.poseKey) return;
     this.poseKey = key;
     this.cb.onLoungePose?.(pose);
@@ -835,6 +867,10 @@ export class TourEngine {
   splashWater() {
     if (this.tabletOpen || this.telescopeOpen || this.beachSeated) return false;
     const p = this.player;
+    if (this.swimMode === "pool") {
+      this.built.pool.splash(p.x, p.z, 1.4);
+      return true;
+    }
     const vx = Math.abs(p.vx) > 0.05 ? p.vx : -Math.sin(p.yaw);
     const vz = Math.abs(p.vz) > 0.05 ? p.vz : -Math.cos(p.yaw);
     return this.built.beach.splash(p.x, p.z, 1.35, 0, vx, vz);
@@ -842,7 +878,7 @@ export class TourEngine {
 
   /** Pack a complete little castle on dry sand just ahead of the visitor. */
   buildSandcastle() {
-    if (this.mode !== "fpv" || this.tabletOpen || this.telescopeOpen || this.beachSeated) return false;
+    if (this.mode !== "fpv" || this.tabletOpen || this.telescopeOpen || this.beachSeated || this.swimMode !== "none") return false;
     const p = this.player;
     const built = this.built.beach.buildCastle(p.x, p.feetY, p.z, p.yaw);
     if (built) {
@@ -875,7 +911,7 @@ export class TourEngine {
   }
 
   toggleSit() {
-    if (this.tabletOpen) return;
+    if (this.tabletOpen || this.swimMode !== "none") return;
     if (this.swingRide || this.seated || this.beachSeated) this.standUp();
     else if (this.built.beach.nearSeat(this.player.x, this.player.feetY, this.player.z)) this.sitOnBeach();
     else if (this.built.beach.sandAt(this.player.x, this.player.feetY, this.player.z)) this.sitAnywhereOnSand();
@@ -1005,8 +1041,12 @@ export class TourEngine {
     const y = p.feetY;
     let label = "Outside · Society avenue";
 
-    if (this.built.beach.contains(x, z) && y < 2) {
-      label = this.built.beach.waterDepth(x, z) > .02 ? "Mountain coast · Safe wading shallows" : "Mountain coast · Crystal beach";
+    if (this.swimMode === "pool") {
+      label = "Clubhouse pool · Swimming";
+    } else if (this.built.beach.contains(x, z) && y < 2) {
+      label = this.swimMode === "ocean"
+        ? "Mountain coast · Swimming the reef"
+        : this.built.beach.waterDepth(x, z) > .02 ? "Mountain coast · Safe wading shallows" : "Mountain coast · Crystal beach";
     } else if (x < -22 && z > 23 && y > .35) {
       label = "Outside · Alpine trail";
     } else if (y > F2 - 0.55) {
@@ -1139,6 +1179,41 @@ export class TourEngine {
     // Portal/room occlusion culling: hide occluded interior detail for exterior views.
     this.built.setOcclusionView(this.camera);
 
+    // Underwater immersion: once the eye dips below the surface, the fog is
+    // pulled in to a dense blue-green murk — teal sea in the bay, chlorine
+    // blue in the pool. The time-of-day apply only rewrites fog on lighting
+    // changes, so the above-water values are captured live each dry frame
+    // and restored exactly on surfacing (otherwise one dive would leave
+    // the whole world permanently murky).
+    {
+      const p = this.player;
+      const info = this.mode === "fpv" ? this.waterInfoAt(p.x, p.z) : null;
+      const sub = info ? clamp((info.surfaceY - this.camera.position.y) / 0.45, 0, 1) : 0;
+      this.swimSubmersion = sub;
+      const fog = this.built.scene.fog;
+      if (fog instanceof THREE.Fog) {
+        if (sub <= 0.01) {
+          if (this.wasSubmerged) {
+            fog.color.copy(this.fogAbove.color);
+            fog.near = this.fogAbove.near;
+            fog.far = this.fogAbove.far;
+            this.wasSubmerged = false;
+          }
+          this.fogAbove.color.copy(fog.color);
+          this.fogAbove.near = fog.near;
+          this.fogAbove.far = fog.far;
+        } else {
+          const night = this.built.getSunState().night;
+          const under = new THREE.Color(this.swimMode === "pool" ? 0x1a6d84 : 0x0a4a52);
+          under.lerp(new THREE.Color(this.swimMode === "pool" ? 0x0a3040 : 0x04222e), night);
+          fog.color.copy(this.fogAbove.color).lerp(under, sub);
+          fog.near = THREE.MathUtils.lerp(this.fogAbove.near, 0.7, sub);
+          fog.far = THREE.MathUtils.lerp(this.fogAbove.far, this.swimMode === "pool" ? 10 : 16, sub);
+          this.wasSubmerged = true;
+        }
+      }
+    }
+
     // Static shadows refresh only on lighting/quality changes, never per frame.
     const useDirect = this.telescopeOpen || this.tabletOpen || this.highQuality || !this.stillView;
     if(useDirect){
@@ -1171,6 +1246,73 @@ export class TourEngine {
       this.cb.onReady?.();
     }
   };
+
+  /** Water body under a point, for swim entry/exit checks and submersion fog. */
+  private waterInfoAt(x: number, z: number): { body: "ocean" | "pool"; surfaceY: number; floorY: number; depth: number } | null {
+    if (inPool(x, z, 0.05)) {
+      return { body: "pool", surfaceY: CLUB_POOL.waterY, floorY: poolFloorAt(x, z), depth: poolDepthAt(x, z) };
+    }
+    const info = this.built.beach.swimInfo(x, z);
+    return info ? { body: "ocean", ...info } : null;
+  }
+
+  private enterSwim(body: "ocean" | "pool") {
+    this.swimMode = body;
+    this.swimEnteredAt = this.clock;
+    this.player.vy = 0;
+    this.swimPhase = 0;
+    this.swimStrokeMark = 0;
+    if (this.clock - this.swimNoticeAt > 4) {
+      this.swimNoticeAt = this.clock;
+      this.cb.onToast?.(
+        body === "pool"
+          ? "Swimming · Space rises · C dives · swim to the steps to climb out"
+          : "Swimming the bay · Space rises · C dives · look down to duck under · make for the shore to stand",
+      );
+    }
+    this.publishLoungePose();
+  }
+
+  private exitSwim() {
+    this.swimMode = "none";
+    this.player.vy = 0;
+    this.keys.delete(" ");
+    this.keys.delete("c");
+    this.publishLoungePose();
+  }
+
+  /** Haul out over the nearest pool rim onto the deck apron. */
+  private climbOutPool(px: number, pz: number) {
+    const P = CLUB_POOL;
+    const dW = px - P.x0, dE = P.x1 - px, dN = pz - P.z0, dS = P.z1 - pz;
+    const m = Math.min(dW, dE, dN, dS);
+    const p = this.player;
+    if (m === dS) { p.z = P.z1 + 0.62; p.x = clamp(px, P.x0 + 0.3, P.x1 - 0.3); }
+    else if (m === dN) { p.z = P.z0 - 0.62; p.x = clamp(px, P.x0 + 0.3, P.x1 - 0.3); }
+    else if (m === dE) { p.x = P.x1 + 0.62; p.z = clamp(pz, P.z0 + 0.3, P.z1 - 0.3); }
+    else { p.x = P.x0 - 0.62; p.z = clamp(pz, P.z0 + 0.3, P.z1 - 0.3); }
+    p.feetY = p.visualY = this.built.world.supportAt(p.x, p.z, P.deckY + 0.1) ?? P.deckY;
+    p.vx = p.vz = 0;
+    this.exitSwim();
+    this.cb.onToast?.("Out of the pool · the west steps lead back in");
+  }
+
+  private trySwimStep(tx: number, tz: number): boolean {
+    const p = this.player;
+    const ok = (x: number, z: number) => {
+      if (this.swimMode === "pool") {
+        const P = CLUB_POOL, m = 0.3;
+        if (x < P.x0 + m || x > P.x1 - m || z < P.z0 + m || z > P.z1 - m) return false;
+      } else if (!this.built.beach.swimInfo(x, z)) {
+        return false;
+      }
+      return !this.built.world.blocked(x, z, p.feetY, PLAYER_RADIUS);
+    };
+    if (ok(tx, tz)) { p.x = tx; p.z = tz; return true; }
+    if (ok(tx, p.z)) { p.x = tx; return true; }
+    if (ok(p.x, tz)) { p.z = tz; return true; }
+    return false;
+  }
 
   private updateWalker(dt: number) {
     if (this.tabletOpen || this.telescopeOpen) return;
@@ -1218,95 +1360,207 @@ export class TourEngine {
       ix /= mag;
       iy /= mag;
     }
+
+    // --- Swim state derived from the water underfoot -------------------
+    // Walking into chest-deep water (bay or pool basin) starts swimming;
+    // swimming back into the shallows (or over the pool steps) stands up.
+    const hereInfo = this.waterInfoAt(p.x, p.z);
+    if (this.swimMode === "pool") {
+      if (!hereInfo || hereInfo.body !== "pool") this.exitSwim();
+      else if (hereInfo.depth < 0.85 && this.clock - this.swimEnteredAt > 0.6) {
+        this.exitSwim();
+        const sup = this.built.world.supportAt(p.x, p.z, p.feetY + 0.35);
+        if (sup !== null) p.feetY = sup;
+      }
+    } else if (this.swimMode === "ocean") {
+      if (!hereInfo || hereInfo.body !== "ocean") this.exitSwim();
+      else if (hereInfo.depth < 0.68 && this.clock - this.swimEnteredAt > 0.6) {
+        this.exitSwim();
+        const sup = this.built.beach.supportHeight(p.x, p.z) ?? this.built.world.supportAt(p.x, p.z, p.feetY + 0.35);
+        if (sup !== null) p.feetY = sup;
+      }
+    }
+    const swimming = this.swimMode !== "none";
     const wadeDepth = this.built.beach.waterDepth(p.x, p.z);
-    const wading = wadeDepth > .025 && wadeDepth <= COAST.maxWadeDepth + .04;
-    const speed = this.feel.speed * (wading ? .48 : run ? RUN_RATIO : 1);
+    const wading = !swimming && wadeDepth > .025 && wadeDepth <= COAST.maxWadeDepth + .04;
+    const speed = this.feel.speed * (swimming ? (run ? 0.92 : 0.6) : wading ? .48 : run ? RUN_RATIO : 1);
     const fwdX = -Math.sin(p.yaw);
     const fwdZ = -Math.cos(p.yaw);
     const rightX = Math.cos(p.yaw);
     const rightZ = -Math.sin(p.yaw);
     const targetVx = (fwdX * iy + rightX * ix) * speed;
     const targetVz = (fwdZ * iy + rightZ * ix) * speed;
-    // Snappy, fluid acceleration & deceleration
-    p.vx = damp(p.vx, targetVx, mag > 0.01 ? 16 : 18, dt);
-    p.vz = damp(p.vz, targetVz, mag > 0.01 ? 16 : 18, dt);
+    // Snappy on land, glidy in water.
+    const accelLambda = swimming ? (mag > 0.01 ? 5 : 7) : mag > 0.01 ? 16 : 18;
+    p.vx = damp(p.vx, targetVx, accelLambda, dt);
+    p.vz = damp(p.vz, targetVz, accelLambda, dt);
     if (Math.abs(p.vx) < 0.005) p.vx = 0;
     if (Math.abs(p.vz) < 0.005) p.vz = 0;
 
-    // Sub-stepped collision movement so high speed never tunnels walls or skips stair treads
     const totalDx = p.vx * dt;
     const totalDz = p.vz * dt;
-    if (wading && this.built.beach.waterDepth(p.x + totalDx, p.z + totalDz) > COAST.maxWadeDepth && this.clock - this.wadeLimitNoticeAt > 5) {
-      this.wadeLimitNoticeAt = this.clock;
-      this.cb.onToast?.("Safe wading limit. Explore along the shore, or head back to the sand.");
-    }
-    const dist = Math.hypot(totalDx, totalDz);
-    if (dist > 0.0001) {
-      const steps = Math.max(1, Math.ceil(dist / MAX_STEP));
-      const dx = totalDx / steps;
-      const dz = totalDz / steps;
-      let startX = p.x;
-      let startZ = p.z;
-      let blockedX = false;
-      let blockedZ = false;
-      for (let i = 0; i < steps; i++) {
-        const res = this.built.world.tryMove(p.x, p.z, p.x + dx, p.z + dz, p.feetY, PLAYER_RADIUS);
-        if (res) {
-          if (Math.abs(res.x - p.x) < Math.abs(dx) * 0.25) blockedX = true;
-          if (Math.abs(res.z - p.z) < Math.abs(dz) * 0.25) blockedZ = true;
-          p.x = res.x;
-          p.z = res.z;
-          if (Math.abs(res.y - p.feetY) > 0.6) p.visualY = res.y;
-          p.feetY = res.y;
+
+    if (swimming) {
+      // Pool: pressing against the rim near the surface hauls you out.
+      if (this.swimMode === "pool") {
+        const P = CLUB_POOL, m = 0.36;
+        const nx = p.x + totalDx, nz = p.z + totalDz;
+        const outside = nx < P.x0 + m || nx > P.x1 - m || nz < P.z0 + m || nz > P.z1 - m;
+        const pushingOut =
+          (nx < P.x0 + m && p.vx < -0.15) || (nx > P.x1 - m && p.vx > 0.15) ||
+          (nz < P.z0 + m && p.vz < -0.15) || (nz > P.z1 - m && p.vz > 0.15);
+        if (outside && pushingOut && p.feetY > P.waterY - 1.62 && poolDepthAt(nx, nz) > 0.85) {
+          this.climbOutPool(p.x, p.z);
+        }
+      }
+      if (this.swimMode !== "none") {
+        const info = this.waterInfoAt(p.x, p.z) ?? hereInfo!;
+        // Vertical: Space rises, C dives, looking down dives while moving,
+        // and hands-off buoyancy settles you at chin-depth float.
+        let vInput = 0;
+        if (k.has(" ")) vInput += 1;
+        if (k.has("c")) vInput -= 1;
+        if (mag > 0.05) vInput += clamp(p.pitch * 1.15, -1, 1) * 0.85;
+        vInput = clamp(vInput, -1.4, 1.4);
+        if (Math.abs(vInput) > 0.08) {
+          const target = vInput > 0 ? info.surfaceY - 1.02 : info.floorY - 0.5;
+          p.feetY += clamp(target - p.feetY, -1.6 * dt, 1.6 * dt);
         } else {
-          blockedX = true;
-          blockedZ = true;
-          break;
+          p.feetY = damp(p.feetY, info.surfaceY - 1.45, 2.0, dt);
+        }
+        p.feetY = clamp(p.feetY, info.floorY - 0.55, info.surfaceY - 1.0);
+        // Horizontal swim with axis sliding against walls/rocks/bounds.
+        const dist = Math.hypot(totalDx, totalDz);
+        if (dist > 0.0001) {
+          const steps = Math.max(1, Math.ceil(dist / MAX_STEP));
+          const dx = totalDx / steps;
+          const dz = totalDz / steps;
+          for (let i = 0; i < steps; i++) {
+            if (!this.trySwimStep(p.x + dx, p.z + dz)) {
+              // fully blocked this substep: kill into-wall velocity
+              if (Math.abs(p.vx) > Math.abs(p.vz)) p.vx *= 0.4; else p.vz *= 0.4;
+            }
+          }
         }
       }
-      const hitX = blockedX && Math.abs(p.x - startX) < Math.abs(totalDx) * 0.35;
-      const hitZ = blockedZ && Math.abs(p.z - startZ) < Math.abs(totalDz) * 0.35;
-      if (hitX || hitZ) {
-        const impact = Math.max(hitX ? Math.abs(p.vx) : 0, hitZ ? Math.abs(p.vz) : 0);
-        if (impact > 1.7) {
-          this.cb.onBump?.(clamp((impact - 1.4) / 4.5, 0.25, 1));
+    } else {
+      // Sub-stepped collision movement so high speed never tunnels walls or skips stair treads.
+      const dist = Math.hypot(totalDx, totalDz);
+      if (dist > 0.0001) {
+        const steps = Math.max(1, Math.ceil(dist / MAX_STEP));
+        const dx = totalDx / steps;
+        const dz = totalDz / steps;
+        let startX = p.x;
+        let startZ = p.z;
+        let blockedX = false;
+        let blockedZ = false;
+        for (let i = 0; i < steps; i++) {
+          const tx = p.x + dx, tz = p.z + dz;
+          const res = this.built.world.tryMove(p.x, p.z, tx, tz, p.feetY, PLAYER_RADIUS);
+          if (res) {
+            if (Math.abs(res.x - p.x) < Math.abs(dx) * 0.25) blockedX = true;
+            if (Math.abs(res.z - p.z) < Math.abs(dz) * 0.25) blockedZ = true;
+            p.x = res.x;
+            p.z = res.z;
+            if (Math.abs(res.y - p.feetY) > 0.6) p.visualY = res.y;
+            p.feetY = res.y;
+            // Stepped into chest-deep water: start swimming now that we
+            // are actually standing in it. Testing at the feet (not the
+            // candidate) means pool rim walls never trigger a swim and
+            // the discontinuous entry steps cannot oscillate enter/exit.
+            const here = this.waterInfoAt(p.x, p.z);
+            if (here && here.depth > (here.body === "pool" ? 0.85 : COAST.swimEnterDepth)) {
+              this.enterSwim(here.body);
+              break;
+            }
+          } else {
+            // Blocked by a drop into deep water while already waist-deep
+            // (stepping off the pool bench): slip into a swim instead of
+            // freezing at the edge. Never from dry footing (deck rim,
+            // cliff edges) — feet must already be under the surface.
+            const ci = this.waterInfoAt(tx, tz);
+            if (ci && p.feetY < ci.surfaceY - 0.02 && ci.depth > (ci.body === "pool" ? 0.85 : COAST.swimEnterDepth)) {
+              this.enterSwim(ci.body);
+              break;
+            }
+            blockedX = true;
+            blockedZ = true;
+            break;
+          }
         }
+        const hitX = blockedX && Math.abs(p.x - startX) < Math.abs(totalDx) * 0.35;
+        const hitZ = blockedZ && Math.abs(p.z - startZ) < Math.abs(totalDz) * 0.35;
+        if (hitX || hitZ) {
+          const impact = Math.max(hitX ? Math.abs(p.vx) : 0, hitZ ? Math.abs(p.vz) : 0);
+          if (impact > 1.7) {
+            this.cb.onBump?.(clamp((impact - 1.4) / 4.5, 0.25, 1));
+          }
+        }
+        if (hitX) p.vx *= 0.25;
+        if (hitZ) p.vz *= 0.25;
+        void startX; void startZ;
       }
-      if (hitX) p.vx *= 0.25;
-      if (hitZ) p.vz *= 0.25;
     }
 
-    p.visualY = damp(p.visualY, p.feetY, 18, dt);
+    p.visualY = damp(p.visualY, p.feetY, this.swimMode !== "none" ? 10 : 18, dt);
     const hSpeed = Math.hypot(p.vx, p.vz);
-    if (hSpeed > 0.25) {
-      p.bob += dt * (4.6 + hSpeed * 0.9);
-      const mark = Math.floor(p.bob / Math.PI);
-      if (mark !== this.stepMark) {
-        this.stepMark = mark;
-        const onStairs =
-          (p.feetY > GY + 0.14 && p.feetY < F1 - 0.14) ||
-          (p.feetY > F1 + 0.14 && p.feetY < F2 - 0.14);
-        const outdoor =
-          p.feetY > F2 - 0.4 ||
-          p.x < hx(0) - 0.1 ||
-          p.x > hx(40) + 0.1 ||
-          p.z > hz(44) + 0.1 ||
-          p.z < hz(0) - 0.1;
-        const snowy = outdoor && this.built.snow.snowAt(p.x, p.feetY, p.z);
-        const onSand = outdoor && this.built.beach.sandAt(p.x, p.feetY, p.z);
-        if (onSand) this.built.beach.footstep(p.x, p.feetY, p.z, p.yaw, mark % 2 === 0 ? -1 : 1);
-        if (wading) this.built.beach.splash(p.x, p.z, run ? 1.15 : .78, (mark % 2 === 0 ? -1 : 1) * .18, p.vx, p.vz);
-        if (!wading) this.cb.onStep?.(run, onStairs ? "stairs" : snowy ? "snow" : onSand ? "sand" : outdoor ? "outdoor" : "indoor");
+
+    if (this.swimMode !== "none") {
+      // Freestyle strokes: each half-cycle throws a real splash (and, in
+      // the bay at night, a fresh trail of glowing plankton).
+      this.swimPhase += dt * (1.6 + hSpeed * 1.15);
+      const mark = Math.floor(this.swimPhase / Math.PI);
+      if (mark !== this.swimStrokeMark) {
+        this.swimStrokeMark = mark;
+        const side = mark % 2 === 0 ? -1 : 1;
+        const strength = clamp(0.55 + hSpeed * 0.26, 0.55, 1.5);
+        if (this.swimMode === "ocean") this.built.beach.splash(p.x, p.z, strength, side * 0.18, p.vx, p.vz);
+        else this.built.pool.splash(p.x, p.z, strength);
       }
+      const surfY = this.swimMode === "pool" ? CLUB_POOL.waterY : COAST.waterLevel;
+      const eyeY = p.visualY + EYE;
+      if (eyeY < surfY - 0.05 && this.clock > this.exhaleAt) {
+        this.exhaleAt = this.clock + 2.1 + Math.random() * 0.6;
+        if (this.swimMode === "ocean") {
+          this.built.beach.bubbles(p.x, eyeY - 0.04, p.z);
+          this.built.ctx.sfx?.underwaterBubbles?.();
+        }
+      }
+      const strokeBob = Math.sin(this.swimPhase) * 0.028 * clamp(hSpeed / 2, 0.3, 1);
+      const waveBob = eyeY > surfY - 0.5 ? Math.sin(this.clock * 0.9 + p.x * 0.08 + p.z * 0.05) * 0.015 : 0;
+      this.camera.position.set(p.x, p.visualY + EYE + strokeBob + waveBob, p.z);
+      this.camera.rotation.set(p.pitch + strokeBob * 0.35, p.yaw, Math.sin(this.swimPhase * 0.5) * 0.012);
+    } else {
+      if (hSpeed > 0.25) {
+        p.bob += dt * (4.6 + hSpeed * 0.9);
+        const mark = Math.floor(p.bob / Math.PI);
+        if (mark !== this.stepMark) {
+          this.stepMark = mark;
+          const onStairs =
+            (p.feetY > GY + 0.14 && p.feetY < F1 - 0.14) ||
+            (p.feetY > F1 + 0.14 && p.feetY < F2 - 0.14);
+          const outdoor =
+            p.feetY > F2 - 0.4 ||
+            p.x < hx(0) - 0.1 ||
+            p.x > hx(40) + 0.1 ||
+            p.z > hz(44) + 0.1 ||
+            p.z < hz(0) - 0.1;
+          const snowy = outdoor && this.built.snow.snowAt(p.x, p.feetY, p.z);
+          const onSand = outdoor && this.built.beach.sandAt(p.x, p.feetY, p.z);
+          if (onSand) this.built.beach.footstep(p.x, p.feetY, p.z, p.yaw, mark % 2 === 0 ? -1 : 1);
+          if (wading) this.built.beach.splash(p.x, p.z, run ? 1.15 : .78, (mark % 2 === 0 ? -1 : 1) * .18, p.vx, p.vz);
+          if (!wading) this.cb.onStep?.(run, onStairs ? "stairs" : snowy ? "snow" : onSand ? "sand" : outdoor ? "outdoor" : "indoor");
+        }
+      }
+      const bobAmt = this.feel.bob ? clamp(hSpeed / (this.feel.speed * RUN_RATIO), 0, 1) * 0.016 : 0;
+      const bob = Math.sin(p.bob) * bobAmt;
+      const sway = Math.cos(p.bob * 0.5) * bobAmt * 0.45;
+      const rx = Math.cos(p.yaw);
+      const rz = -Math.sin(p.yaw);
+      const eyeY = p.visualY + EYE + bob;
+      this.camera.position.set(p.x + rx * sway, eyeY, p.z + rz * sway);
+      this.camera.rotation.set(p.pitch + Math.sin(p.bob) * bobAmt * 0.16, p.yaw, -Math.sin(p.bob * 0.5) * bobAmt * 0.09);
     }
-    const bobAmt = this.feel.bob ? clamp(hSpeed / (this.feel.speed * RUN_RATIO), 0, 1) * 0.016 : 0;
-    const bob = Math.sin(p.bob) * bobAmt;
-    const sway = Math.cos(p.bob * 0.5) * bobAmt * 0.45;
-    const rx = Math.cos(p.yaw);
-    const rz = -Math.sin(p.yaw);
-    const eyeY = p.visualY + EYE + bob;
-    this.camera.position.set(p.x + rx * sway, eyeY, p.z + rz * sway);
-    this.camera.rotation.set(p.pitch + Math.sin(p.bob) * bobAmt * 0.16, p.yaw, -Math.sin(p.bob * 0.5) * bobAmt * 0.09);
 
     // Smooth sprint FOV shift; only rebuild projection matrix when FOV actually moves
     const targetFov = this.feel.fov + (run && hSpeed > this.feel.speed * 1.15 ? 5 : 0);

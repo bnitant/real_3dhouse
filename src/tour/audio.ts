@@ -360,6 +360,36 @@ export class Ambience {
    *     as droplets fall back and micro-rings collapse,
    *  with one short shoreline echo so it sits in open air, not a studio.
    */
+  /** A soft exhaled-breath bubble cluster heard from underwater. */
+  underwaterBubbles() {
+    const ac = this.ac;
+    if (!ac || !this.master || this.muted) return;
+    const t0 = ac.currentTime + 0.02;
+    const out = ac.createGain();
+    out.gain.value = 0.5;
+    const lp = ac.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 900;
+    out.connect(lp).connect(this.master);
+    const count = 7 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < count; i++) {
+      const t = t0 + i * (0.05 + Math.random() * 0.07);
+      const osc = ac.createOscillator();
+      osc.type = "sine";
+      const f0 = 480 + Math.random() * 420;
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 1.7, t + 0.07);
+      const g = ac.createGain();
+      const vol = 0.05 + Math.random() * 0.06;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1 + Math.random() * 0.06);
+      osc.connect(g).connect(out);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    }
+  }
+
   waterSplash(strength = 1, pan = 0) {
     const ac = this.ac;
     if (!ac || !this.master || !this.noise || this.muted) return;

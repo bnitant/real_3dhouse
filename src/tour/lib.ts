@@ -66,10 +66,12 @@ function nocturnalBackdrop() {
         const broad = field(u * 8, v * 8 + 4.3);
         const wisps = broad * 0.51 + field(u * 32, v * 32) * 0.34 + field(u * 128, v * 128) * 0.15;
         const d = v - latitude + (broad - 0.5) * 0.055;
-        const band = Math.exp(-d * d / 0.0018) * (1 - 0.72 * Math.exp(-((d - 0.002) ** 2) / 0.000065));
-        const galactic = band * Math.max(0, wisps - 0.26) * 65;
+        // A whisper of a dark lane only: the old narrow notch (σ≈6px, −72%)
+        // printed as a thin black dashed curve across the whole sky dome.
+        const band = Math.exp(-d * d / 0.0018) * (1 - 0.18 * Math.exp(-((d - 0.002) ** 2) / 0.0012));
+        const galactic = band * Math.max(0, wisps - 0.3) * 42;
         const ground = Math.min(1, Math.max(0, (0.63 - v) * 7));
-        const grain = seed() - 0.5;
+        const grain = (seed() - 0.5) * 0.35;
         pixels.data[i] = 4 + ground * (3 + 19 * horizon + galactic * 0.84) + grain;
         pixels.data[i + 1] = 6 + ground * (5 + 22 * horizon + galactic * 0.88) + grain;
         pixels.data[i + 2] = 11 + ground * (13 + 26 * horizon + galactic * 1.09) + grain;
