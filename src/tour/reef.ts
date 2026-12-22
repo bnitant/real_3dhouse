@@ -195,6 +195,42 @@ function fishGeometry() {
   return mergeGeometries([body, tail, fin], false)!;
 }
 
+function fingerCoralGeometry() {
+  const parts: THREE.BufferGeometry[] = [];
+  const rnd = makeRng(717);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + rnd() * 0.5;
+    const rr = i === 0 ? 0 : 0.55 + rnd() * 0.5;
+    const bx = Math.cos(a) * rr * 0.35, bz = Math.sin(a) * rr * 0.35;
+    const h = 0.35 + rnd() * 0.4;
+    const geo = new THREE.CylinderGeometry(0.045, 0.075, h, 6);
+    geo.translate(0, h / 2, 0);
+    const m = new THREE.Matrix4()
+      .makeRotationFromEuler(new THREE.Euler((rnd() - 0.5) * 0.5, 0, (rnd() - 0.5) * 0.5))
+      .setPosition(bx, 0, bz);
+    geo.applyMatrix4(m);
+    parts.push(geo);
+    const tip = new THREE.SphereGeometry(0.05, 6, 5);
+    tip.translate(bx, h * 0.96, bz);
+    parts.push(tip);
+  }
+  return mergeGeometries(parts, false)!;
+}
+
+/** Tall disc-bodied tropical angelfish silhouette. */
+function angelGeometry() {
+  const body = new THREE.SphereGeometry(0.5, 14, 10);
+  body.applyMatrix4(new THREE.Matrix4().makeScale(1.15, 1.5, 0.24));
+  const tail = new THREE.ConeGeometry(0.34, 0.5, 8);
+  tail.applyMatrix4(new THREE.Matrix4().makeScale(1, 1, 0.16));
+  tail.applyMatrix4(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+  tail.translate(-0.72, -0.05, 0);
+  const fin = new THREE.ConeGeometry(0.2, 0.42, 6);
+  fin.applyMatrix4(new THREE.Matrix4().makeScale(1, 1, 0.16));
+  fin.translate(-0.02, 0.78, 0);
+  return mergeGeometries([body, tail, fin], false)!;
+}
+
 function swayMaterial(base: THREE.MeshStandardMaterial, strength: number, cacheKey: string) {
   base.onBeforeCompile = (shader) => {
     shader.uniforms.uReefTime = reefUniforms.uTime;
@@ -326,12 +362,12 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
 
   /* ------------------------------ corals ------------------------------ */
   const branchMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, envMapIntensity: 0.25 });
-  const branches = new THREE.InstancedMesh(branchCoralGeometry(), branchMat, 96);
+  const branches = new THREE.InstancedMesh(branchCoralGeometry(), branchMat, 132);
   branches.name = "reef-branching-coral";
   branches.receiveShadow = true;
   const branchPalette = [0xff8a4a, 0xd86ac8, 0xffc24a, 0xff6a7a, 0x9a7aff, 0xf2e3a0];
   let branchCount = 0;
-  for (let i = 0; i < 96; i++) {
+  for (let i = 0; i < 132; i++) {
     const spot = pickSpot(1.3, 5.6);
     if (!spot) continue;
     const [x, z] = spot;
@@ -353,12 +389,12 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   group.add(branches);
 
   const brainMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, envMapIntensity: 0.18 });
-  const brains = new THREE.InstancedMesh(brainCoralGeometry(), brainMat, 44);
+  const brains = new THREE.InstancedMesh(brainCoralGeometry(), brainMat, 60);
   brains.name = "reef-brain-coral";
   brains.receiveShadow = true;
   const brainPalette = [0xb8a24e, 0x8a9a5b, 0xa87ab0, 0xc2b280, 0x7a8a9a];
   let brainCount = 0;
-  for (let i = 0; i < 44; i++) {
+  for (let i = 0; i < 60; i++) {
     const spot = pickSpot(1.1, 5.2);
     if (!spot) continue;
     const [x, z] = spot;
@@ -377,10 +413,10 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   group.add(brains);
 
   const tableMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, envMapIntensity: 0.2 });
-  const tables = new THREE.InstancedMesh(tableCoralGeometry(), tableMat, 16);
+  const tables = new THREE.InstancedMesh(tableCoralGeometry(), tableMat, 20);
   tables.name = "reef-table-coral";
   let tableCount = 0;
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 20; i++) {
     const spot = pickSpot(1.6, 5.0);
     if (!spot) continue;
     const [x, z] = spot;
@@ -404,10 +440,10 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   });
   const fanGeo = new THREE.PlaneGeometry(1.7, 1.35);
   fanGeo.translate(0, 0.62, 0);
-  const fans = new THREE.InstancedMesh(fanGeo, fanMat, 22);
+  const fans = new THREE.InstancedMesh(fanGeo, fanMat, 28);
   fans.name = "reef-fan-coral";
   let fanCount = 0;
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 28; i++) {
     const spot = pickSpot(1.8, 5.4);
     if (!spot) continue;
     const [x, z] = spot;
@@ -424,10 +460,10 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   const spongeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide });
   const spongeGeo = new THREE.CylinderGeometry(0.1, 0.15, 0.8, 9, 1, true);
   spongeGeo.translate(0, 0.4, 0);
-  const sponges = new THREE.InstancedMesh(spongeGeo, spongeMat, 64);
+  const sponges = new THREE.InstancedMesh(spongeGeo, spongeMat, 80);
   sponges.name = "reef-tube-sponges";
   let spongeCount = 0;
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < 80; i++) {
     const spot = pickSpot(1.2, 5.6);
     if (!spot) continue;
     const [x, z] = spot;
@@ -449,10 +485,10 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   group.add(sponges);
 
   const anemoneMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, envMapIntensity: 0.3 });
-  const anemones = new THREE.InstancedMesh(anemoneGeometry(), anemoneMat, 54);
+  const anemones = new THREE.InstancedMesh(anemoneGeometry(), anemoneMat, 68);
   anemones.name = "reef-anemones";
   let anemoneCount = 0;
-  for (let i = 0; i < 54; i++) {
+  for (let i = 0; i < 68; i++) {
     const spot = pickSpot(1.2, 5.2);
     if (!spot) continue;
     const [x, z] = spot;
@@ -471,16 +507,39 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   if (anemones.instanceColor) anemones.instanceColor.needsUpdate = true;
   group.add(anemones);
 
+  /* ------------------------- finger coral thickets ------------------------- */
+  const fingerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, envMapIntensity: 0.25 });
+  const fingers = new THREE.InstancedMesh(fingerCoralGeometry(), fingerMat, 70);
+  fingers.name = "reef-finger-coral";
+  let fingerCount = 0;
+  for (let i = 0; i < 70; i++) {
+    const spot = pickSpot(1.2, 5.4);
+    if (!spot) continue;
+    const [x, z] = spot;
+    dummy.position.set(x, beachHeight(x, z) + 0.02, z);
+    dummy.rotation.set((rnd() - 0.5) * 0.2, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.2);
+    const s = 0.7 + rnd() * 1.3;
+    dummy.scale.set(s, s * (0.8 + rnd() * 0.5), s);
+    dummy.updateMatrix();
+    fingers.setMatrixAt(fingerCount, dummy.matrix);
+    color.setHex([0xffe0b3, 0xd8b8ff, 0xffb3c8, 0xf5e6a0, 0xa8e0c8][Math.floor(rnd() * 5)]);
+    fingers.setColorAt(fingerCount, color);
+    fingerCount++;
+  }
+  fingers.count = fingerCount;
+  if (fingers.instanceColor) fingers.instanceColor.needsUpdate = true;
+  group.add(fingers);
+
   /* ------------------------- seagrass & kelp ------------------------- */
   const bladeGeo = bladeGeometry();
   const grassMat = swayMaterial(
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide, envMapIntensity: 0.12 }),
     0.16, "reef-seagrass-sway",
   );
-  const grass = new THREE.InstancedMesh(bladeGeo, grassMat, 2400);
+  const grass = new THREE.InstancedMesh(bladeGeo, grassMat, 3000);
   grass.name = "reef-seagrass-meadow";
   let grassCount = 0;
-  for (let i = 0; i < 2400 * 2 && grassCount < 2400; i++) {
+  for (let i = 0; i < 3000 * 2 && grassCount < 3000; i++) {
     const x = 74 + rnd() * 66;
     const z = 47 + rnd() * 62;
     const d = depthAt(x, z);
@@ -505,10 +564,10 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
     new THREE.MeshStandardMaterial({ color: 0x5a7038, roughness: 0.75, side: THREE.DoubleSide, envMapIntensity: 0.12 }),
     0.3, "reef-kelp-sway",
   );
-  const kelp = new THREE.InstancedMesh(bladeGeo, kelpMat, 280);
+  const kelp = new THREE.InstancedMesh(bladeGeo, kelpMat, 340);
   kelp.name = "reef-kelp-forest";
   let kelpCount = 0;
-  for (let i = 0; i < 280; i++) {
+  for (let i = 0; i < 340; i++) {
     const [cx, cz] = rockClusters[Math.floor(rnd() * rockClusters.length)];
     const x = cx + (rnd() - 0.5) * 15;
     const z = cz + (rnd() - 0.5) * 15;
@@ -524,10 +583,10 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
 
   /* --------------------- starfish & pebbles on sand --------------------- */
   const starMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
-  const stars = new THREE.InstancedMesh(starfishGeometry(), starMat, 26);
+  const stars = new THREE.InstancedMesh(starfishGeometry(), starMat, 34);
   stars.name = "reef-starfish";
   let starCount = 0;
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 34; i++) {
     const spot = pickSpot(0.8, 4.2);
     if (!spot) continue;
     const [x, z] = spot;
@@ -566,6 +625,32 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   pebbles.count = pebbleCount;
   if (pebbles.instanceColor) pebbles.instanceColor.needsUpdate = true;
   group.add(pebbles);
+
+  /* --------------------- seashells scattered on the sand --------------------- */
+  const shellGeo = new THREE.ConeGeometry(0.09, 0.2, 7);
+  shellGeo.rotateX(Math.PI / 2);
+  shellGeo.scale(1, 0.55, 1);
+  const seashellMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, envMapIntensity: 0.3 });
+  const shells = new THREE.InstancedMesh(shellGeo, seashellMat, 60);
+  shells.name = "reef-seashells";
+  let shellCount = 0;
+  for (let i = 0; i < 60; i++) {
+    const spot = pickSpot(0.7, 3.6);
+    if (!spot) continue;
+    const [x, z] = spot;
+    dummy.position.set(x, beachHeight(x, z) + 0.03, z);
+    dummy.rotation.set((rnd() - 0.5) * 0.6, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.6);
+    const s = 0.7 + rnd() * 0.9;
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    shells.setMatrixAt(shellCount, dummy.matrix);
+    color.setHex([0xf5ead8, 0xf2c8c8, 0xe8d8a8, 0xd8e4e8][Math.floor(rnd() * 4)]);
+    shells.setColorAt(shellCount, color);
+    shellCount++;
+  }
+  shells.count = shellCount;
+  if (shells.instanceColor) shells.instanceColor.needsUpdate = true;
+  group.add(shells);
 
   /* --------------------- anchor & amphora landmark --------------------- */
   const rustMat = new THREE.MeshStandardMaterial({ color: 0x74503a, roughness: 0.88, metalness: 0.35 });
@@ -622,9 +707,10 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   const makeSchool = (
     count: number, colorHex: number, center: [number, number], mode: "orbit" | "ball",
     radius: number, heightAbove: number, speed: number, scale: number, key: string,
+    geo: THREE.BufferGeometry = fishGeometry(),
   ) => {
     const mat = fishMaterial(colorHex, key);
-    const mesh = new THREE.InstancedMesh(fishGeometry(), mat, count);
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.name = `reef-fish-${key}`;
     mesh.frustumCulled = false;
     const [cx, cz] = center;
@@ -645,6 +731,9 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   makeSchool(56, 0xf2c94a, [95, 71], "orbit", 7.5, 2.2, 0.055, 0.34, "tang-orbit");
   makeSchool(40, 0x4a8ad8, [105, 88], "orbit", 6.0, 2.6, -0.07, 0.38, "blue-orbit");
   makeSchool(90, 0xc8d4dc, [90, 84], "ball", 1.7, 2.6, 0.9, 0.2, "bait-ball");
+  const angelGeo = angelGeometry();
+  makeSchool(26, 0xf2a13a, [98, 80], "orbit", 5.0, 2.4, 0.06, 0.42, "angel-orange", angelGeo);
+  makeSchool(20, 0x3a7bd8, [103, 92], "orbit", 6.0, 2.8, -0.055, 0.4, "angel-blue", angelGeo);
 
   const fishPos = (school: School, i: number, t: number, out: THREE.Vector3, ahead: THREE.Vector3) => {
     const phase = school.seed[i];
@@ -711,6 +800,78 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
   group.add(turtle);
   const turtleCenter = new THREE.Vector3(100, COAST.waterLevel - 1.7, 79);
 
+  /* ------------------------------ eagle rays ------------------------------ */
+  type RayRig = { group: THREE.Group; wingL: THREE.Group; wingR: THREE.Group; phase: number; radius: number; height: number; speed: number };
+  const rays: RayRig[] = [];
+  const makeRay = (phase: number, radius: number, height: number, speed: number, tint: number) => {
+    const g = new THREE.Group();
+    g.name = "reef-eagle-ray";
+    const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.55, metalness: 0.08, envMapIntensity: 0.3 });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 10), mat);
+    body.scale.set(1.5, 0.22, 1.05);
+    g.add(body);
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshStandardMaterial({ color: 0xd8e2e2, roughness: 0.7 }));
+    belly.scale.set(1.45, 0.16, 0.95);
+    belly.position.y = -0.05;
+    g.add(belly);
+    const mkWing = (side: number) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(0, 0.02, side * 0.3);
+      const wing = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), mat);
+      wing.scale.set(1.05, 0.1, 1.7);
+      wing.position.set(-0.05, 0, side * 0.85);
+      pivot.add(wing);
+      g.add(pivot);
+      return pivot;
+    };
+    const wingL = mkWing(1);
+    const wingR = mkWing(-1);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.03, 2.4, 5), mat);
+    tail.rotation.z = Math.PI / 2 - 0.35;
+    tail.position.set(-1.75, -0.14, 0);
+    g.add(tail);
+    g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.userData.noMerge = true; });
+    group.add(g);
+    rays.push({ group: g, wingL, wingR, phase, radius, height, speed });
+  };
+  makeRay(0.4, 15, -1.6, 0.045, 0x46586a);
+  makeRay(2.6, 19, -2.2, -0.038, 0x3d505e);
+
+  /* ------------------------------ god rays ------------------------------ */
+  const godRayMats: THREE.ShaderMaterial[] = [];
+  const godRays = new THREE.Group();
+  godRays.name = "reef-god-rays";
+  {
+    const shaftGeo = new THREE.PlaneGeometry(2.4, 11);
+    shaftGeo.translate(0, -5.5, 0);
+    const shaftSpots: [number, number, number][] = [[94, 70, 0.3], [99, 78, 1.2], [104, 86, 2.1], [90, 84, 2.8], [108, 72, 0.8], [96, 94, 1.7]];
+    shaftSpots.forEach(([sx, sz, ry], i) => {
+      const m = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        uniforms: { uReefTime: reefUniforms.uTime, uPhase: { value: i * 1.37 }, uStrength: { value: 0.5 } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          uniform float uReefTime, uPhase, uStrength;
+          varying vec2 vUv;
+          void main(){
+            float across = smoothstep(0.0, 0.38, vUv.x) * (1.0 - smoothstep(0.62, 1.0, vUv.x));
+            float down = pow(clamp(vUv.y, 0.0, 1.0), 1.6);
+            float shimmer = 0.72 + 0.28 * sin(uReefTime * 0.7 + uPhase + vUv.y * 3.0);
+            float a = across * down * shimmer * uStrength;
+            gl_FragColor = vec4(vec3(0.30, 0.38, 0.34), a);
+          }`,
+      });
+      godRayMats.push(m);
+      const shaft = new THREE.Mesh(shaftGeo, m);
+      shaft.position.set(sx, COAST.waterLevel + 0.2, sz);
+      shaft.rotation.set(0, ry, 0.3);
+      shaft.renderOrder = 8;
+      godRays.add(shaft);
+    });
+  }
+  godRays.visible = false;
+  group.add(godRays);
+
   /* -------------------- marine snow motes (world space) -------------------- */
   const moteCount = 320;
   const motePos = new Float32Array(moteCount * 3);
@@ -770,6 +931,28 @@ export function buildReef(ctx: Ctx, root: THREE.Group) {
       flippers.forEach((f, i) => {
         f.rotation.x = Math.sin(t * 2.1 + (i % 2) * Math.PI + (i > 1 ? 0.7 : 0)) * 0.42 * Math.sign([0.52, -0.52, 0.5, -0.5][i]);
       });
+      // Eagle rays gliding wide circuits, wings flapping slow and deep.
+      for (const ray of rays) {
+        const a = t * ray.speed + ray.phase;
+        const rx = turtleCenter.x + Math.cos(a) * ray.radius;
+        const rz = turtleCenter.z + Math.sin(a) * ray.radius * 0.8;
+        const bedY = beachHeight(rx, rz);
+        const ry = Math.min(COAST.waterLevel - 0.8, Math.max(bedY + 1.0, COAST.waterLevel + ray.height + Math.sin(t * 0.4 + ray.phase) * 0.3));
+        ray.group.position.set(rx, ry, rz);
+        const a2 = a + 0.05 * Math.sign(ray.speed);
+        tmpA.set(turtleCenter.x + Math.cos(a2) * ray.radius, ry, turtleCenter.z + Math.sin(a2) * ray.radius * 0.8);
+        ray.group.rotation.set(0, Math.atan2(-(tmpA.z - rz), tmpA.x - rx), Math.sin(t * 0.5 + ray.phase) * 0.06);
+        const flap = Math.sin(t * 1.7 + ray.phase * 3.0) * 0.38;
+        ray.wingL.rotation.x = flap;
+        ray.wingR.rotation.x = -flap;
+      }
+      // Cathedral light shafts while submerged by day.
+      const modeNow = ctx.dayMode?.() ?? "day";
+      godRays.visible = submerged && modeNow !== "night";
+      if (godRays.visible) {
+        const gs = modeNow === "day" ? 0.5 : 0.34;
+        for (const m of godRayMats) m.uniforms.uStrength.value = gs;
+      }
     },
   });
 

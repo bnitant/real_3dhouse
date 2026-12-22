@@ -213,15 +213,17 @@ export function makeOceanMaterial() {
       void main(){
         vec2 p=position.xz;
         float depth=max(0.,aBed);
-        float offshore=smoothstep(.7,5.,depth);
-        float shoal=1.+.28*exp(-pow((depth-2.5)/1.8,2.));
-        float A=mix(.12,1.15,offshore)*shoal;
-        float cap=depth*.26;
+        // Huge open-ocean swell far out; the shallows stay comparatively calm.
+        float offshore=smoothstep(1.2,8.,depth);
+        float dzs=(depth-2.5)/1.8;float shoal=1.+.35*exp(-dzs*dzs);
+        float A=mix(.14,2.3,offshore)*shoal;
+        float cap=depth*.34;
         vec3 disp=vec3(0.),sl=vec3(0.);float fold=0.;
-        wave(normalize(vec2(-1.,.09)),36.,min(A,cap),.62,0.,p,disp,sl,fold);
-        wave(normalize(vec2(-1.,-.18)),24.,min(A*.48,cap*.55),.54,1.8,p,disp,sl,fold);
-        wave(normalize(vec2(-1.,.31)),13.,min(A*.21,cap*.24),.48,3.1,p,disp,sl,fold);
-        wave(normalize(vec2(-.76,-.65)),6.7,min(.075,cap*.12),.42,.9,p,disp,sl,fold);
+        wave(normalize(vec2(-1.,.05)),58.,min(A*.38,cap*.42),.5,.7,p,disp,sl,fold);
+        wave(normalize(vec2(-1.,.09)),36.,min(A,cap),.7,0.,p,disp,sl,fold);
+        wave(normalize(vec2(-1.,-.18)),24.,min(A*.52,cap*.58),.56,1.8,p,disp,sl,fold);
+        wave(normalize(vec2(-1.,.31)),11.,min(A*.24,cap*.26),.48,3.1,p,disp,sl,fold);
+        wave(normalize(vec2(-.76,-.65)),6.7,min(.11,cap*.14),.42,.9,p,disp,sl,fold);
         vec3 q=position+disp;
         float runup=(1.-smoothstep(-.8,.15,aBed))*max(0.,sin(uTime*.85+p.y*.04))*.025;
         q.y+=runup;
@@ -253,45 +255,57 @@ export function makeOceanMaterial() {
         if(edgeFade<0.004)discard;
         float dist=distance(cameraPosition,vWorld);
         float detail=1.-smoothstep(14.,110.,dist);
-        vec2 flow=texture2D(uFlow,vCoast*.045+vec2(uTime*.004,-uTime*.002)).rg-.5;
-        vec4 a=texture2D(uTurbulence,vCoast*.21+flow*.08+vec2(-uTime*.035,uTime*.012));
-        vec4 b=texture2D(uTurbulence,vCoast*.53+vec2(-uTime*.05,-uTime*.018));
-        vec3 n=normalize(vNormalW+vec3((a.r-.5)*.14,0.,(b.a-.5)*.14)*detail*uRealFx);
-        vec3 V=normalize(cameraPosition-vWorld),S=normalize(uSunDir);
-        // Viewed from below the surface, flip the normal so the underside
-        // shades as a bright Snell-window sheet instead of going black.
-        if(!gl_FrontFacing)n=-n;
-        float ndv=max(0.,dot(n,V));float fresnel=.025+.975*pow(1.-ndv,5.);
-        float depth=max(0.,vBed+vCrest);
-        vec3 transmission=exp(-depth*vec3(.85,.28,.17));
-        vec3 body=mix(vec3(.018,.32,.3),vec3(.004,.055,.14),smoothstep(.3,6.,depth));
-        float caustic=pow(max(0.,sin(vCoast.x*1.6+a.r*6.+uTime)*sin(vCoast.y*1.3-b.a*6.-uTime*.7)),7.)*detail;
-        vec3 water=vec3(.64,.59,.43)*(1.+caustic*.3)*transmission+body*(1.-transmission);
-        water=mix(water,mix(uSky,uHorizon,.3),fresnel*.85);
-        float spec=pow(max(dot(n,normalize(S+V+vec3(.0001))),0.),260.);
-        water+=uSun*spec*2.1*(1.-uNight*.45);
-        float sss=pow(max(dot(V,-S),0.),3.)*smoothstep(.1,1.,vCrest);
-        water+=vec3(.01,.19,.14)*sss*(1.-uNight);
-        float lace=smoothstep(.32,.78,a.r*.6+b.a*.4);
-        float crest=smoothstep(.22,.58,vFold)*smoothstep(-.05,.8,vCrest);
-        float breaker=exp(-pow((depth-1.55)/.85,2.))*crest;
-        float swash=exp(-pow((shoreD-tide)/.3,2.))*smoothstep(.15,.6,a.r);
-        float cliff=exp(-pow((vCoast.y-102.)/3.4,2.))*smoothstep(65.,70.,vCoast.x)*(1.-smoothstep(89.,96.,vCoast.x));
+        vec2 flowN=texture2D(uFlow,vCoast*.045+vec2(uTime*.004,-uTime*.002)).rg-.5;
+        vec4 texA=texture2D(uTurbulence,vCoast*.21+flowN*.08+vec2(-uTime*.035,uTime*.012));
+        vec4 texB=texture2D(uTurbulence,vCoast*.53+vec2(-uTime*.05,-uTime*.018));
+        vec3 nrmW=normalize(vNormalW+vec3((texA.r-.5)*.14,0.,(texB.a-.5)*.14)*detail*uRealFx);
+        vec3 viewDir=normalize(cameraPosition-vWorld),sunDirN=normalize(uSunDir);
+        // From below the surface, flip the normal for the bright Snell sheet.
+        bool backFace=!gl_FrontFacing;
+        if(backFace)nrmW=-nrmW;
+        float ndv=max(0.,dot(nrmW,viewDir));
+        float fres=.025+.975*pow(1.-ndv,5.);
+        // Crystal-clear optics: light attenuates gently with optical depth,
+        // so sunlit sand and the reef glow through the shallows while deep
+        // water stays rich blue. Crests lighten the column they lift.
+        float depthW=max(0.,vBed+vCrest*.55);
+        float transmit=exp(-depthW*.30);
+        vec3 shallowCol=vec3(.05,.46,.45);
+        vec3 deepCol=vec3(.004,.065,.21);
+        vec3 bedGlow=vec3(.40,.48,.34);
+        vec3 waterCol=mix(deepCol,shallowCol,transmit);
+        waterCol=mix(waterCol,bedGlow*(.4+.6*transmit),transmit*transmit*.6);
+        waterCol=mix(waterCol,mix(uSky,uHorizon,.3),fres*.85);
+        vec3 halfV=normalize(sunDirN+viewDir+vec3(.0001));
+        float ndh=max(dot(nrmW,halfV),0.);
+        float spec=pow(ndh,240.)*2.2+pow(ndh,36.)*.22;
+        waterCol+=uSun*spec*(1.-uNight*.4);
+        float sssGlow=pow(max(dot(viewDir,-sunDirN),0.),3.)*smoothstep(.1,1.,vCrest);
+        waterCol+=vec3(.01,.19,.14)*sssGlow*(1.-uNight);
+        // Dancing caustic sparkle in the shallows (base clamped >= 0).
+        float caustic=pow(max(0.,sin(vCoast.x*1.6+texA.r*6.+uTime)*sin(vCoast.y*1.3-texB.a*6.-uTime*.7)),7.)*detail;
+        waterCol+=vec3(.5,.62,.45)*caustic*.10*(1.-uNight)*smoothstep(3.5,.4,depthW);
+        float laceM=smoothstep(.32,.78,texA.r*.6+texB.a*.4);
+        float crestF=smoothstep(.22,.58,vFold)*smoothstep(-.05,.8,vCrest);
+        float bz=(depthW-1.55)/.85;
+        float breakerF=exp(-bz*bz)*crestF;
+        float swz=(shoreD-tide)/.3;
+        float swashF=exp(-swz*swz)*smoothstep(.15,.6,texA.r);
+        float clz=(vCoast.y-102.)/3.4;
+        float cliffF=exp(-clz*clz)*smoothstep(65.,70.,vCoast.x)*(1.-smoothstep(89.,96.,vCoast.x));
         float cliffPhase=fract(uTime/7.4);
-        float impact=cliff*exp(-cliffPhase*9.);
-        float foam=clamp((crest*.62+breaker*.9)*lace+swash*.7+impact*.8,0.,.94);
-        // Bioluminescent plankton: patchy fields that flare wherever the
-        // water is disturbed — breaking surf, the foaming wash at your
-        // feet, cliff impacts and every splash/swim stroke.
+        float impactF=cliffF*exp(-cliffPhase*9.);
+        float foamF=clamp((crestF*.62+breakerF*.9)*laceM+swashF*.7+impactF*.8,0.,.94);
+        // Bioluminescent plankton fields (the night sea itself alive):
+        // drifting patchy blooms that flare on every disturbance.
         float plankN=ofbm(vec2(vCoast.x*.14-uTime*.02,vCoast.y*.14+uTime*.013));
         float plankMask=smoothstep(.36,.7,plankN);
-        vec3 bioCol=vec3(.1,.7,1.05);
-        water=mix(water,vec3(.83,.93,.95),foam);
-        water=mix(water,bioCol*(.3+.7*plankMask),foam*uNight*.22);
-        water*=mix(vec3(1.),vec3(.1,.17,.3),uNight);
-        float splashGlow=0.;
-        float splashFoam=0.;
-        float splashGlint=0.;
+        vec3 bioCol=vec3(.12,.72,1.05);
+        waterCol=mix(waterCol,vec3(.83,.93,.95),foamF);
+        waterCol=mix(waterCol,bioCol*(.3+.7*plankMask),foamF*uNight*.3);
+        waterCol*=mix(vec3(1.),vec3(.10,.17,.30),uNight);
+        // Splash rings from swimming / wading strokes (fed by beach.ts).
+        float splashGlow=0.;float splashFoam=0.;float splashGlint=0.;
         for(int i=0;i<12;i++){
           float age=uTime-uSplashes[i].z;
           if(age>=0.&&age<3.2){
@@ -304,9 +318,11 @@ export function makeOceanMaterial() {
             float lace=texture2D(uTurbulence,rel*.85+vec2(seed*.061,seed*.043)).b;
             float lace2=texture2D(uTurbulence,rel*2.1-vec2(seed*.031)).r;
             float ragged=smoothstep(.18,.72,lace*.65+lace2*.35);
-            float ring=exp(-pow((r-radius)/(.075+age*.055),2.));
-            float inner=exp(-pow((r-radius*.62)/.22,2.));
-            float churn=exp(-r*2.6)*exp(-age*2.2)*(0.45+0.55*ragged);
+            float rd=(r-radius)/(.075+age*.055);
+            float ring=exp(-rd*rd);
+            float id2=(r-radius*.62)/.22;
+            float inner=exp(-id2*id2);
+            float churn=exp(-r*2.6)*exp(-age*2.2)*(.45+.55*ragged);
             float core=exp(-r*3.2)*exp(-age*2.4);
             float strength=uSplashes[i].w;
             splashFoam+=(ring*.78*ragged+inner*.22*ragged+churn*.5+core*.35)*exp(-age*.9)*strength;
@@ -314,20 +330,27 @@ export function makeOceanMaterial() {
             splashGlint+=ring*exp(-age*1.6)*strength;
           }
         }
-        water+=uSun*splashGlint*.35*(1.-uNight*.85);
+        waterCol+=uSun*splashGlint*.35*(1.-uNight*.85);
         float activeFoam=clamp(splashFoam,0.,.76);
-        water=mix(water,vec3(.76,.9,.91),activeFoam*.62);
-        water=mix(water,bioCol*.9,activeFoam*uNight*.45);
-        float disturb=clamp(foam*1.2+crest*.45+swash*1.35+impact*.9,0.,1.7);
+        waterCol=mix(waterCol,vec3(.76,.9,.91),activeFoam*.62);
+        waterCol=mix(waterCol,bioCol*.9,activeFoam*uNight*.45);
+        float disturb=clamp(foamF*1.35+crestF*.85+swashF*1.6+impactF*1.1,0.,1.9);
         float bioAmt=(.22+.78*plankMask)*disturb;
-        float washGlow=exp(-pow((shoreD-tide)/.6,2.))*smoothstep(.2,.6,a.r)*(.3+.7*plankMask);
-        float glint=pow(b.a,5.)*1.5;
-        water+=bioCol*uNight*(bioAmt*.85+washGlow*1.05+glint*bioAmt*.8+splashGlow*1.5);
-        float fog=smoothstep(95.,300.,dist);
-        water=mix(water,uHorizon,fog*.88*(1.-uNight*.55));
-        float alpha=mix(.32,.96,smoothstep(0.,2.5,depth));
-        alpha=clamp(alpha+foam*.4+activeFoam*.24,.0,.995)*edgeFade;
-        gl_FragColor=vec4(max(water,vec3(0.)),alpha);
+        float washD=(shoreD-tide)/.6;
+        float washGlow=exp(-washD*washD)*smoothstep(.2,.6,texA.r)*(.3+.7*plankMask);
+        float glint=pow(texB.a,5.)*1.5;
+        // Ambient glowing fields across the open sea + sparkling cells,
+        // weighted toward the sunlit surface layer where plankton lives.
+        float surfW=exp(-depthW*.22);
+        float plankField=smoothstep(.52,.85,plankN)*(.45+.55*ofbm(vec2(vCoast.x*.5+uTime*.05,vCoast.y*.5-uTime*.04)));
+        float spark=step(.9965,ohash(floor(vCoast*7.)+vec2(floor(uTime*2.2)*.37,floor(uTime*1.7)*.19)))*plankMask;
+        waterCol+=bioCol*uNight*(bioAmt*1.05+washGlow*1.25+glint*bioAmt*.9+splashGlow*1.8+plankField*.17*surfW+spark*(.5+.7*disturb)*surfW);
+        if(backFace)waterCol=mix(waterCol,vec3(.30,.58,.62)*(1.-uNight*.65),.34);
+        float fogF=smoothstep(95.,300.,dist);
+        waterCol=mix(waterCol,uHorizon,fogF*.88*(1.-uNight*.55));
+        float alphaV=mix(.30,.88,smoothstep(0.,3.5,depthW));
+        alphaV=clamp(alphaV+foamF*.35+activeFoam*.24,.0,.995)*edgeFade*(backFace?.72:1.);
+        gl_FragColor=vec4(max(waterCol,vec3(0.)),alphaV);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

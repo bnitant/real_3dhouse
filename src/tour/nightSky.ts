@@ -30,7 +30,7 @@ import whirlpoolUrl from "../assets/sky/whirlpool.jpg";
  * black hole with real-time raymarched gravitational lensing and turbulent
  * Doppler-beamed accretion flow. Everything moves and is visible with the naked
  * eye at night and in full motion through the telescope.
- * Behind them: stars, a sky-filling aurora, shooting stars, satellites and
+ * Behind them: stars, aurora curtains, shooting stars, satellites and
  * garden fireflies. Everything shows only at night.
  *
  * Each body is `group (sky position) > pivot (user trackball) > tilt (axis) > mesh`,
@@ -542,6 +542,7 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
   let earthSpin: THREE.Mesh | null = null;
   let earthIssOrbitPivot: THREE.Group | null = null;
   let earthIssCraft: ReturnType<typeof buildISSModel> | null = null;
+  let earthOrbitLine: THREE.Line | null = null;
   {
     const dir = skyPoint(EARTH.az, EARTH.el, 1);
     const toViewer = dir.clone().negate();
@@ -631,9 +632,10 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
     const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPts);
     const orbitLine = new THREE.Line(
       orbitGeo,
-      new THREE.LineBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: 0.24, depthWrite: false, fog: false, toneMapped: false }),
+      new THREE.LineBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: 0.4, depthWrite: false, fog: false, toneMapped: false }),
     );
-    orbitLine.visible = false;
+    orbitLine.name = "earth-iss-orbit-line";
+    earthOrbitLine = orbitLine;
     leoPlane.add(orbitLine);
 
     earthIssOrbitPivot = new THREE.Group();
@@ -974,33 +976,46 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
     bodies.set(GARGANTUA.name, { def: dummyDef(GARGANTUA.name), pivot, mesh: bhMesh, viewRadius: GARGANTUA.viewRadius });
   }
 
-  // Aurora: thirteen tall, tangled curtains that wrap the whole sky. Each sheet follows a wavy
-  // azimuth/elevation path, burns brightest along its lower border and fades upward from green
-  // into violet and rose. They sit beyond the planets, so the moon and planets always read in front.
+
+
+  // Aurora curtains (fresh implementation): twelve broad luminous sheets
+  // beyond the planets, so the moon and planets always read in front.
+  // Motion follows a real display: travelling waves ripple the lower
+  // border, whole sheets sway slowly like drapes in a breeze, brightness
+  // surges race along the arc, rays shimmer and drift sideways, and the
+  // full display breathes over a minute or so — every layer decorrelated
+  // by its own speed and phase so the sky never pulses in unison.
+  // The shader is deliberately analytic — a few low-frequency sine products
+  // with wide smoothstep/pow gradients and low-amplitude ray
+  // detail. There is no hash noise, no edge erosion and no discard anywhere,
+  // and blending is purely additive, so a curtain can only ever add soft
+  // coloured light over the sky: there is no mechanism left that could
+  // print black patches, dotted arcs or dark strands into the night.
+  // Colour follows a real display: bright green lower border, emerald body
+  // decaying upward into violet/blue, faint red oxygen crown on top.
   const aurora = new THREE.Group();
   aurora.name = "moving aurora";
   const curtains: THREE.ShaderMaterial[] = [];
   const auroraLayers = [
-    { center: -10, span: 250, baseEl: 17, amp1: 7, freq1: 5.2, amp2: 3.4, freq2: 11.0, width: 13, tint: 0x3dffa6, top: 0x8a5cff, strength: 0.62, speed: 0.34, phase: 0 },
-    { center: 24, span: 210, baseEl: 26, amp1: 6, freq1: 6.4, amp2: 2.8, freq2: 13.0, width: 12, tint: 0x54f0c0, top: 0x5f8dff, strength: 0.5, speed: 0.47, phase: 2.2 },
-    { center: -40, span: 190, baseEl: 34, amp1: 8, freq1: 4.6, amp2: 3.8, freq2: 9.5, width: 11, tint: 0x62ffb0, top: 0xb36bff, strength: 0.46, speed: 0.28, phase: 4.1 },
-    { center: 44, span: 170, baseEl: 41, amp1: 5, freq1: 7.1, amp2: 2.4, freq2: 15.0, width: 10, tint: 0x59e6ff, top: 0xff7ac8, strength: 0.4, speed: 0.55, phase: 1.3 },
-    { center: 0, span: 300, baseEl: 12, amp1: 9, freq1: 3.8, amp2: 4.5, freq2: 8.2, width: 15, tint: 0x2fe6a8, top: 0x4f7dff, strength: 0.46, speed: 0.22, phase: 5.2 },
-    { center: -6, span: 220, baseEl: 50, amp1: 4.5, freq1: 8.0, amp2: 2.0, freq2: 17.0, width: 9, tint: 0x7cf7c0, top: 0xa070ff, strength: 0.36, speed: 0.62, phase: 3.3 },
-    { center: 72, span: 160, baseEl: 30, amp1: 7, freq1: 5.6, amp2: 3.0, freq2: 12.0, width: 13, tint: 0x45ffb4, top: 0xd46bff, strength: 0.44, speed: 0.31, phase: 0.8 },
-    { center: -80, span: 160, baseEl: 28, amp1: 7.5, freq1: 4.9, amp2: 3.2, freq2: 10.5, width: 13, tint: 0x4dffc6, top: 0x7a6bff, strength: 0.44, speed: 0.38, phase: 2.9 },
-    { center: 180, span: 210, baseEl: 22, amp1: 8, freq1: 4.2, amp2: 3.6, freq2: 9.0, width: 13, tint: 0x38f0a0, top: 0x6f7dff, strength: 0.4, speed: 0.26, phase: 1.9 },
-    { center: 148, span: 170, baseEl: 37, amp1: 6, freq1: 6.0, amp2: 2.6, freq2: 14.0, width: 10, tint: 0x66f2d8, top: 0xff80b8, strength: 0.32, speed: 0.44, phase: 4.6 },
-    { center: -150, span: 170, baseEl: 34, amp1: 6.5, freq1: 5.4, amp2: 2.8, freq2: 12.5, width: 11, tint: 0x58ffb8, top: 0x9a70ff, strength: 0.34, speed: 0.5, phase: 0.4 },
-    { center: 10, span: 340, baseEl: 62, amp1: 4, freq1: 7.4, amp2: 1.8, freq2: 16.0, width: 8, tint: 0x8af5d0, top: 0xb080ff, strength: 0.26, speed: 0.58, phase: 3.9 },
-    { center: -20, span: 150, baseEl: 22, amp1: 6, freq1: 4.4, amp2: 3.0, freq2: 9.8, width: 17, tint: 0x50ff9c, top: 0xff5a86, strength: 0.34, speed: 0.2, phase: 5.8 },
+    { center: -5, span: 300, baseEl: 20, amp1: 8, freq1: 4.2, amp2: 3.6, freq2: 9.0, width: 16, tint: 0x35f7a0, top: 0x6a5cff, strength: 0.62, speed: 0.30, phase: 0.0 },
+    { center: 35, span: 220, baseEl: 30, amp1: 6, freq1: 5.6, amp2: 2.8, freq2: 12.0, width: 13, tint: 0x4ff2b0, top: 0x8a5cff, strength: 0.50, speed: 0.40, phase: 2.1 },
+    { center: -55, span: 200, baseEl: 38, amp1: 8, freq1: 4.4, amp2: 3.4, freq2: 9.6, width: 12, tint: 0x66f7c0, top: 0xb36bff, strength: 0.42, speed: 0.26, phase: 4.0 },
+    { center: 90, span: 180, baseEl: 26, amp1: 7, freq1: 5.0, amp2: 3.0, freq2: 10.8, width: 14, tint: 0x3df0c8, top: 0x5f8dff, strength: 0.44, speed: 0.34, phase: 1.2 },
+    { center: -110, span: 190, baseEl: 33, amp1: 7, freq1: 4.8, amp2: 3.2, freq2: 10.2, width: 12, tint: 0x55ffb4, top: 0x7a6bff, strength: 0.40, speed: 0.38, phase: 2.8 },
+    { center: 180, span: 230, baseEl: 24, amp1: 8, freq1: 4.0, amp2: 3.6, freq2: 8.6, width: 15, tint: 0x2fe6a8, top: 0x4f7dff, strength: 0.46, speed: 0.24, phase: 5.1 },
+    { center: 10, span: 320, baseEl: 58, amp1: 4, freq1: 7.0, amp2: 1.8, freq2: 15.0, width: 10, tint: 0x8af5d0, top: 0xb080ff, strength: 0.26, speed: 0.50, phase: 3.7 },
+    { center: 18, span: 260, baseEl: 16, amp1: 7, freq1: 5.2, amp2: 3.0, freq2: 11.0, width: 13, tint: 0x2fe88f, top: 0x5f6bff, strength: 0.55, speed: 0.36, phase: 1.6 },
+    { center: -38, span: 280, baseEl: 47, amp1: 5, freq1: 6.4, amp2: 2.2, freq2: 14.0, width: 11, tint: 0x7df7d8, top: 0xa88aff, strength: 0.30, speed: 0.45, phase: 6.2 },
+    { center: 150, span: 240, baseEl: 28, amp1: 8, freq1: 4.6, amp2: 3.4, freq2: 10.2, width: 14, tint: 0x3df0a8, top: 0x6a7dff, strength: 0.44, speed: 0.28, phase: 0.7 },
+    { center: -165, span: 230, baseEl: 34, amp1: 7, freq1: 5.4, amp2: 3.0, freq2: 9.4, width: 12, tint: 0x55f2bc, top: 0x8a5cff, strength: 0.40, speed: 0.42, phase: 3.3 },
+    { center: 68, span: 190, baseEl: 13, amp1: 6, freq1: 6.0, amp2: 2.6, freq2: 12.6, width: 10, tint: 0x9af7c8, top: 0xb36bff, strength: 0.34, speed: 0.52, phase: 5.6 },
   ];
   for (let layer = 0; layer < auroraLayers.length; layer++) {
     const config = auroraLayers[layer];
-    const columns = 220;
+    const columns = 260;
     const rows = 20;
     const positions = new Float32Array((columns + 1) * (rows + 1) * 3);
-    const uv = new Float32Array((columns + 1) * (rows + 1) * 2);
+    const uvArr = new Float32Array((columns + 1) * (rows + 1) * 2);
     const indices: number[] = [];
     for (let col = 0; col <= columns; col++) {
       const u = col / columns;
@@ -1013,10 +1028,10 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
       const halfWidth = config.width * (0.74 + 0.26 * Math.sin(u * 7 + config.phase));
       for (let row = 0; row <= rows; row++) {
         const v = (row / rows) * 2 - 1;
-        const p = skyPoint(az, elCenter + v * halfWidth, radius);
+        const pt = skyPoint(az, elCenter + v * halfWidth, radius);
         const i = col * (rows + 1) + row;
-        positions.set([p.x, p.y, p.z], i * 3);
-        uv.set([u, (v + 1) / 2], i * 2);
+        positions.set([pt.x, pt.y, pt.z], i * 3);
+        uvArr.set([u, (v + 1) / 2], i * 2);
         if (col < columns && row < rows) {
           const a = i;
           const b = a + rows + 1;
@@ -1026,50 +1041,91 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvArr, 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       uniforms: {
-        time: { value: 0 }, speed: { value: config.speed }, phase: { value: config.phase }, strength: { value: config.strength },
+        time: { value: 0 }, speed: { value: config.speed * 1.35 }, phase: { value: config.phase }, strength: { value: config.strength },
         tint: { value: new THREE.Color(config.tint) }, topTint: { value: new THREE.Color(config.top) },
       },
       vertexShader: `varying vec2 vUv; uniform float time; uniform float speed; uniform float phase;
         void main() { vUv = uv; vec3 p = position; float at = time * speed + phase;
-          vec3 radial = normalize(p);
-          p += radial * sin(uv.x * 23.0 + at * 0.31 + uv.y * 4.0) * 1.8;
+          vec3 ph = normalize(p);
+          vec3 upv = vec3(0.0, 1.0, 0.0);
+          // Tangent directions on the sky sphere: toward higher elevation,
+          // and sideways along the azimuth. Displacing along these makes the
+          // curtain visibly wave in the sky (pure radial motion would not).
+          vec3 elevDir = normalize(upv - ph * dot(ph, upv) + vec3(0.00001));
+          vec3 azDir = normalize(cross(upv, ph) + vec3(0.00001));
+          float bottomW = 1.0 - uv.y;
+          // Travelling waves run along the arc; the lower border ripples most.
+          float elev = (sin(uv.x * 9.0 - at * 0.9 + sin(uv.x * 4.0 + at * 0.35) * 1.6) * 0.62
+            + sin(uv.x * 17.0 + at * 0.55 + phase) * 0.38
+            + sin(uv.x * 31.0 - at * 1.3) * 0.25) * (3.0 + 9.0 * bottomW);
+          // Fast small scallops racing along the very edge of the border.
+          elev += sin(uv.x * 80.0 - at * 3.4 + sin(uv.x * 9.0 + at * 1.1) * 2.2) * 3.0 * bottomW * bottomW;
+          // Slow pendulum sway pivoting about mid-curtain (top leans against
+          // the bottom swing), like a real drape twisting in the wind.
+          float sway = sin(at * 0.22 + phase * 1.3) * 10.0 * (1.15 - uv.y * 1.5)
+            + sin(uv.x * 6.0 - at * 0.7) * 5.0 * (0.4 + 0.6 * bottomW);
+          p += elevDir * elev + azDir * sway;
+          p += ph * sin(uv.x * 23.0 - at * 0.8 + uv.y * 4.0) * 1.2;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: `varying vec2 vUv; uniform float time; uniform float speed; uniform float phase; uniform float strength; uniform vec3 tint; uniform vec3 topTint;
-        void main() { float at = time * speed + phase;
+        void main() {
+          float t = time * speed + phase;
+          float u = vUv.x;
           float v = vUv.y;
-          // Fade the fine stripe detail out as it minifies: at 250 cycles per
-          // ribbon the stripes aliased into dotted black-looking moiré arcs
-          // along every curtain border on real GPUs.
-          float fw = fwidth(vUv.x * 160.0);
-          float detailFade = 1.0 - smoothstep(0.55, 1.5, fw);
-          float folds = sin(vUv.x * 42.0 + sin(vUv.x * 13.0 + at * 0.27) * 4.0 + at * 0.43);
-          folds = pow(0.5 + 0.5 * folds, 2.4);
-          float rays = sin(vUv.x * 95.0 + sin(vUv.x * 29.0 - at * 0.23) * 3.0 + at * 0.12) * 0.5 + 0.5;
-          rays *= rays;
-          float strands = sin(vUv.x * 64.0 + at * 0.16) * 0.5 + 0.5;
-          // Wide, noise-eroded edges: the old 0.09 smoothstep printed the
-          // ribbon silhouette as a hard straight cut across the sky.
-          float edgeErode = 0.62 + 0.38 * (0.5 + 0.5 * sin(vUv.x * 57.0 - at * 0.31 + sin(vUv.x * 23.0 + at * 0.17) * 2.2));
-          float across = smoothstep(0.0, 0.2, v) * pow(1.0 - v, 1.8) * 1.6;
-          across *= mix(1.0, edgeErode, smoothstep(0.22, 0.0, v) + smoothstep(0.75, 1.0, v));
-          float along = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
-          float shimmer = 0.74 + 0.26 * sin(at * 0.5 + vUv.x * 19.0);
-          float surge = 0.8 + 0.2 * sin(at * 0.17 + phase * 2.0);
-          float alpha = (0.15 + folds * 0.6 + strands * 0.08 * detailFade + rays * 0.2 * (0.35 + v) * detailFade) * across * along * shimmer * surge * strength;
-          vec3 col = mix(tint, topTint, smoothstep(0.22, 0.92, v));
-          gl_FragColor = vec4(col * (0.8 + 0.55 * (1.0 - v)), alpha);
+          // Active/inactive patches along the arc: two slow sines, floored
+          // well above zero so a curtain never vanishes over a whole sector.
+          float activity = 0.62 + 0.38 * sin(u * 9.0 + phase * 1.7 + sin(u * 3.0 + t * 0.11) * 1.5);
+          // Travelling folds racing along the curtain.
+          float folds = 0.78 + 0.22 * sin(u * 14.0 - t * 0.9 + sin(u * 5.0 + t * 0.35) * 2.0);
+          // Brightness surges sweeping along the arc, like a substorm pulse.
+          float surge = 0.72 + 0.5 * pow(0.5 + 0.5 * sin(u * 5.0 - t * 1.25 + sin(u * 2.0 - t * 0.3) * 1.8), 2.0);
+          // The whole display slowly breathes in and out over a minute or so.
+          float breathe = 0.84 + 0.3 * sin(t * 0.11 + phase * 2.7) * sin(t * 0.043 - phase);
+          // Vertical rays at two scales (broad fold-rays + fine striations)
+          // that drift sideways and shimmer. Their phase includes the height
+          // coordinate, so the rays lean and twist as the curtain folds —
+          // the signature look of a real display. Amplitudes stay small
+          // enough that minification averages them into a smooth glow.
+          float raySlant = v * (1.5 + 0.8 * sin(u * 3.0 - t * 0.23));
+          float raysBroad = 0.87 + 0.13 * sin(u * 46.0 - t * 1.7 + raySlant * 3.0 + sin(u * 11.0 - t * 1.0) * 2.0);
+          float raysFine = 0.95 + 0.05 * sin(u * 150.0 - t * 3.4 + raySlant * 7.0 + sin(u * 23.0 + t * 1.5) * 2.2);
+          float rays = raysBroad * raysFine;
+          // Diffuse pulsating patches drifting slowly upward along the sheet.
+          float puls = pow(0.5 + 0.5 * sin(u * 7.0 - t * 0.8 + sin(v * 2.5 - t * 0.5) * 1.6 + sin(u * 3.0 + t * 0.25) * 1.2), 2.0);
+          // Vertical profile: bright lower border into a luminous body that
+          // decays upward. The whole profile is warped by a travelling edge
+          // wave, so the luminous lower border itself scallops and undulates
+          // instead of sitting on one perfectly straight line. Wide
+          // smoothsteps only — no eroded or cut edges.
+          float edgeW = sin(u * 24.0 - t * 2.0 + sin(u * 9.0 + t * 0.9) * 1.8) * 0.05
+            + sin(u * 61.0 + t * 3.2) * 0.018;
+          float vv = clamp(v + edgeW * (1.0 - v), 0.0, 1.0);
+          float vert = smoothstep(0.02, 0.16, vv)
+            * (0.55 + 0.65 * exp(-vv * 3.4))
+            * (1.0 - smoothstep(0.55, 1.0, vv));
+          float ends = smoothstep(0.0, 0.07, u) * (1.0 - smoothstep(0.93, 1.0, u));
+          float alpha = strength * activity * folds * surge * breathe * rays * vert * ends * (0.82 + 0.36 * puls);
+          vec3 col = mix(tint, topTint, smoothstep(0.15, 0.85, vv));
+          // Violet N2 fringe right at the lower edge, below the green border.
+          col += vec3(0.32, 0.07, 0.24) * (1.0 - smoothstep(0.0, 0.10, vv)) * 0.55;
+          // Red oxygen crown on top, strongest where the display surges.
+          col += vec3(0.34, 0.05, 0.11) * smoothstep(0.55, 1.0, vv) * 0.5 * (0.45 + 0.75 * surge);
+          col *= 1.15 - 0.35 * vv;
+          gl_FragColor = vec4(col, alpha);
         }`,
     });
     curtains.push(mat);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = "aurora ribbon";
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 6;
     aurora.add(mesh);
   }
   root.add(aurora);
@@ -1155,7 +1211,7 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
       root.visible = ctx.isNight?.() ?? false;
       if (!root.visible) return;
       clock += dt;
-      curtains.forEach((mat, i) => { aurora.children[i].visible=(ctx.highFidelity?.() ?? true)||i%4===0; mat.uniforms.time.value = clock + i * 3.4; });
+      curtains.forEach((mat, i) => { mat.uniforms.time.value = clock + i * 3.4; });
       bodies.forEach((b) => { if (b.def.spin !== 0) b.mesh.rotation.y += dt * b.def.spin; });
       // Galaxies: real-life differential galactic orbital swirl + 3D orbiting star clusters
       for (const ga of galaxyAnim) {
@@ -1216,7 +1272,7 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
         // Authentic Earth-shadow eclipse glow near eastern horizon (u > 0.86) and sunrise emergence (u < 0.06)
         const viewingIss = telescopeObject === "iss";
         skyIss.root.visible=viewingIss;
-        if(earthIssCraft)earthIssCraft.root.visible=telescopeObject==='earth';
+        if(earthIssCraft)earthIssCraft.root.visible=telescopeObject==='earth'; if(earthOrbitLine)earthOrbitLine.visible=telescopeObject==='earth';
         const edgeEclipse = Math.max(
           1 - THREE.MathUtils.smoothstep(u, 0.0, 0.07),
           THREE.MathUtils.smoothstep(u, 0.86, 0.99),
@@ -1241,8 +1297,22 @@ export function buildNightSky(ctx: Ctx, moonDir: THREE.Vector3): NightSky {
         const pulse = 1.0 + Math.sin(clock * 2.2) * 0.035;
         issHalo.scale.setScalar((10.5 + culmination * 6 - eclipse * 4.0) * pulse);
 
-        // Update faint orbital arc trail behind the ISS (naked-eye only; hides in zoomed telescope view)
-        issTrail.visible = false;
+        // Faint orbital arc trailing the ISS — visible with the naked eye AND
+        // in the telescope tracking view, streaming behind the craft like a wake.
+        {
+          const trailN = Math.min(ISS_TRAIL_N, 2 + Math.floor(u / 0.0035));
+          for (let i = 0; i < trailN; i++) {
+            issPassPos(Math.max(0, u - i * 0.0035), issAhead);
+            issTrailArr.set([issAhead.x, issAhead.y, issAhead.z], i * 3);
+            const fade = Math.pow(1 - i / ISS_TRAIL_N, 1.6) * horizonFade;
+            issTrailCol.set([fade, fade * 0.96, fade * 0.88], i * 3);
+          }
+          issTrailGeo.setDrawRange(0, trailN);
+          issTrailPosAttr.needsUpdate = true;
+          issTrailColAttr.needsUpdate = true;
+          issTrail.visible = trailN > 1;
+          issTrailMat.opacity = viewingIss ? 0.55 : 0.32;
+        }
       }
 
       // Gargantua: real-time Keplerian accretion plasma swirl + lensed star drift

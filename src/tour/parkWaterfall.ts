@@ -4,7 +4,7 @@ import { group, makeRng, rbox } from "./lib";
 import { addRealisticBush } from "./bushSystem";
 import { cliffMaterial, plantAlpineForest, terrainSampler } from "./alpineForest";
 import { turbulenceField } from "./pilotMath";
-import { createFlowWaterMaterial } from "./realism";
+import { createCleanWaterMaterial } from "./realism";
 import { realTex } from "./realtex";
 import {
   createReflectiveWaterfallPool,
@@ -220,12 +220,34 @@ function makeStreamRibbon(
   widthAt: (t: number) => number,
   segments = 72,
   uvRepeatY = 22,
+  groundY?: (x: number, z: number) => number,
 ) {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
   const up = new THREE.Vector3(0, 1, 0);
+  // Station heights sampled from the terrain and smoothed along the run so
+  // the ribbon hugs the ground instead of slicing through it.
+  const stationY: number[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const pt = curve.getPoint(i / segments);
+    stationY.push(groundY ? groundY(pt.x, pt.z) + yOffset : yOffset);
+  }
+  if (groundY) {
+    for (let pass = 0; pass < 2; pass++) {
+      const srcY = [...stationY];
+      for (let i = 0; i <= segments; i++) {
+        let sum = 0, n = 0;
+        for (let k = -2; k <= 2; k++) {
+          const j = Math.max(0, Math.min(segments, i + k));
+          sum += srcY[j];
+          n++;
+        }
+        stationY[i] = sum / n;
+      }
+    }
+  }
   for (let i = 0; i <= segments; i++) {
     const t = i / segments;
     const pt = curve.getPoint(t);
@@ -233,7 +255,7 @@ function makeStreamRibbon(
     const side = new THREE.Vector3().crossVectors(up, tan).normalize();
     const hw = widthAt(t) * 0.5;
     for (const s of [-1, 1]) {
-      positions.push(pt.x + side.x * s * hw, yOffset, pt.z + side.z * s * hw);
+      positions.push(pt.x + side.x * s * hw, stationY[i], pt.z + side.z * s * hw);
       normals.push(0, 1, 0);
       uvs.push(s < 0 ? 0 : 1, t * uvRepeatY);
     }
@@ -439,7 +461,7 @@ export function buildParkMountainAndWaterfall(ctx: Ctx) {
   const addPool = (center: THREE.Vector3, radius: number, name: string, deep: number, shallow: number) => {
     const pool = new THREE.Mesh(
       new THREE.CircleGeometry(radius, 40),
-      createFlowWaterMaterial({ deep, shallow, speed: 1.7, scale: 3.8, opacity: 0.88, circularFade: true }),
+      createCleanWaterMaterial({ deep, shallow, speed: 1.15, scale: 2.4, opacity: 0.9, circularFade: true }),
     );
     pool.rotation.x = -Math.PI / 2;
     pool.position.copy(center);
@@ -486,17 +508,26 @@ export function buildParkMountainAndWaterfall(ctx: Ctx) {
     new THREE.Vector3(-28.2, 0, 51.8),
     new THREE.Vector3(-25.6, 0, 59.5),
     new THREE.Vector3(-22.5, 0, 69.5),
+    new THREE.Vector3(-23.4, 0, 74.5),
+    new THREE.Vector3(-24.8, 0, 80.5),
   ]);
+  // Terrain heights easing down to the ocean surface at the stream mouth, so
+  // the water visibly runs from the falls, through the park, into the sea.
+  const streamGround = (x: number, z: number) => {
+    const g = sampleGround(x, z);
+    const endBlend = THREE.MathUtils.smoothstep(z, 70, 80);
+    return g * (1 - endBlend) + 0.14 * endBlend;
+  };
   const bedMesh = new THREE.Mesh(
-    makeStreamRibbon(streamCurve, 0.035, (t) => 3.1 + Math.sin(t * 7) * 0.35 + t * 0.9),
+    makeStreamRibbon(streamCurve, -0.04, (t) => 3.1 + Math.sin(t * 7) * 0.35 + t * 0.9, 72, 22, streamGround),
     new THREE.MeshStandardMaterial({ color: 0x343b3b, map: realTex.soil([4, 18]), roughness: 0.95 }),
   );
   bedMesh.receiveShadow = true;
   bedMesh.name = "waterfall-stream-bed";
   root.add(bedMesh);
   const streamWater = new THREE.Mesh(
-    makeStreamRibbon(streamCurve, 0.14, (t) => 2.5 + Math.sin(t * 7) * 0.28 + t * 0.8),
-    createFlowWaterMaterial({ deep: 0x094a5c, shallow: 0x4cb0bc, speed: 2.4, scale: 2.5, opacity: 0.89 }),
+    makeStreamRibbon(streamCurve, 0.09, (t) => 2.5 + Math.sin(t * 7) * 0.28 + t * 0.8, 72, 22, streamGround),
+    createCleanWaterMaterial({ deep: 0x094a5c, shallow: 0x4cb0bc, speed: 1.5, scale: 1.5, opacity: 0.88, flowDir: [0.11, 1.0], flowSpeed: 0.9, uvEdgeFade: true }),
   );
   streamWater.name = "waterfall-stream-flow-water";
   root.add(streamWater);

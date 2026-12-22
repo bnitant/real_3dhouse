@@ -7,3 +7,7 @@ dist/
 .env.*
 !.env.example
 *.local
+
+# Agent probe/test artifacts
+probe*.mjs
+**/verify*-shots/

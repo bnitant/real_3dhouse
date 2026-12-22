@@ -1266,11 +1266,17 @@ export class TourEngine {
       this.swimNoticeAt = this.clock;
       this.cb.onToast?.(
         body === "pool"
-          ? "Swimming · Space rises · C dives · swim to the steps to climb out"
+          ? "Swimming · Space rises · C dives · press into any edge at the surface to climb out"
           : "Swimming the bay · Space rises · C dives · look down to duck under · make for the shore to stand",
       );
     }
     this.publishLoungePose();
+  }
+
+  /** True when within 0.3 m of the pool basin rim (swimmer pressed to the wall). */
+  private nearPoolRim(x: number, z: number): boolean {
+    const P = CLUB_POOL;
+    return x < P.x0 + 0.32 || x > P.x1 - 0.32 || z < P.z0 + 0.32 || z > P.z1 - 0.32;
   }
 
   private exitSwim() {
@@ -1306,7 +1312,8 @@ export class TourEngine {
       } else if (!this.built.beach.swimInfo(x, z)) {
         return false;
       }
-      return !this.built.world.blocked(x, z, p.feetY, PLAYER_RADIUS);
+      const fY = this.swimMode === "pool" ? Math.max(p.feetY, poolFloorAt(x, z)) : p.feetY;
+      return !this.built.world.blocked(x, z, fY, PLAYER_RADIUS);
     };
     if (ok(tx, tz)) { p.x = tx; p.z = tz; return true; }
     if (ok(tx, p.z)) { p.x = tx; return true; }
@@ -1367,7 +1374,7 @@ export class TourEngine {
     const hereInfo = this.waterInfoAt(p.x, p.z);
     if (this.swimMode === "pool") {
       if (!hereInfo || hereInfo.body !== "pool") this.exitSwim();
-      else if (hereInfo.depth < 0.85 && this.clock - this.swimEnteredAt > 0.6) {
+      else if (hereInfo.depth < 0.85 && this.clock - this.swimEnteredAt > 0.6 && !this.nearPoolRim(p.x, p.z) && hereInfo.floorY <= CLUB_POOL.floorY + 0.35) {
         this.exitSwim();
         const sup = this.built.world.supportAt(p.x, p.z, p.feetY + 0.35);
         if (sup !== null) p.feetY = sup;
@@ -1409,7 +1416,7 @@ export class TourEngine {
         const pushingOut =
           (nx < P.x0 + m && p.vx < -0.15) || (nx > P.x1 - m && p.vx > 0.15) ||
           (nz < P.z0 + m && p.vz < -0.15) || (nz > P.z1 - m && p.vz > 0.15);
-        if (outside && pushingOut && p.feetY > P.waterY - 1.62 && poolDepthAt(nx, nz) > 0.85) {
+        if (outside && pushingOut && p.feetY > P.waterY - 1.8) {
           this.climbOutPool(p.x, p.z);
         }
       }
@@ -1456,6 +1463,45 @@ export class TourEngine {
         let blockedZ = false;
         for (let i = 0; i < steps; i++) {
           const tx = p.x + dx, tz = p.z + dz;
+          // Rim entry / bench haul-up are tested BEFORE the move: axis
+          // sliding along the coping would otherwise "succeed" forever
+          // and the blocked branches below would never run.
+          const ciPre = this.waterInfoAt(tx, tz);
+          if (!ciPre && inPool(p.x, p.z, 0.12) && p.feetY < CLUB_POOL.deckY - 0.05 && p.feetY >= CLUB_POOL.benchY - 0.2) {
+            const supUp = this.built.world.supportAt(tx, tz, CLUB_POOL.deckY + 0.35);
+            if (supUp !== null && supUp > p.feetY) {
+              p.x = tx; p.z = tz; p.feetY = supUp; p.visualY = supUp;
+              continue;
+            }
+          }
+          // Bench haul-up probe: standing on the submerged bench facing
+          // the rim wall, the candidate point stays inside the water (the
+          // wall pins the player a full radius short of dry land), so the
+          // dry-side check above can never fire. Probe past the wall for
+          // dry deck and haul up onto it.
+          if (inPool(p.x, p.z, 0.12) && p.feetY < CLUB_POOL.deckY - 0.05 && p.feetY >= CLUB_POOL.benchY - 0.2) {
+            const len = Math.hypot(dx, dz);
+            if (len > 1e-5) {
+              const px2 = p.x + (dx / len) * 0.62, pz2 = p.z + (dz / len) * 0.62;
+              if (!this.waterInfoAt(px2, pz2)) {
+                const supUp = this.built.world.supportAt(px2, pz2, CLUB_POOL.deckY + 0.35);
+                if (supUp !== null && supUp > p.feetY) {
+                  p.x = px2; p.z = pz2; p.feetY = supUp; p.visualY = supUp;
+                  continue;
+                }
+              }
+            }
+          }
+          if (ciPre && ciPre.body === "pool" && ciPre.depth > 0.85 && p.feetY > CLUB_POOL.deckY - 0.35) {
+            // Climb in from any coping edge: stepping off the apron into
+            // deep water starts a swim; nudge just inside the basin and
+            // settle at float depth so the swim sticks.
+            p.x = clamp(tx, CLUB_POOL.x0 + 0.35, CLUB_POOL.x1 - 0.35);
+            p.z = clamp(tz, CLUB_POOL.z0 + 0.35, CLUB_POOL.z1 - 0.35);
+            p.feetY = p.visualY = ciPre.surfaceY - 1.0;
+            this.enterSwim("pool");
+            break;
+          }
           const res = this.built.world.tryMove(p.x, p.z, tx, tz, p.feetY, PLAYER_RADIUS);
           if (res) {
             if (Math.abs(res.x - p.x) < Math.abs(dx) * 0.25) blockedX = true;
@@ -1474,14 +1520,33 @@ export class TourEngine {
               break;
             }
           } else {
-            // Blocked by a drop into deep water while already waist-deep
-            // (stepping off the pool bench): slip into a swim instead of
-            // freezing at the edge. Never from dry footing (deck rim,
-            // cliff edges) — feet must already be under the surface.
             const ci = this.waterInfoAt(tx, tz);
+            if (ci && ci.body === "pool" && ci.depth > 0.85 && p.feetY > CLUB_POOL.deckY - 0.35) {
+              // Climb in from any coping edge: stepping off the apron into
+              // deep water starts a swim. Feet near deck level give away
+              // that we're at the rim (not mid-pool); nudge the swimmer
+              // just inside the basin so the swim sticks.
+              p.x = clamp(tx, CLUB_POOL.x0 + 0.35, CLUB_POOL.x1 - 0.35);
+              p.z = clamp(tz, CLUB_POOL.z0 + 0.35, CLUB_POOL.z1 - 0.35);
+              p.feetY = p.visualY = ci.surfaceY - 1.0;
+              this.enterSwim("pool");
+              break;
+            }
             if (ci && p.feetY < ci.surfaceY - 0.02 && ci.depth > (ci.body === "pool" ? 0.85 : COAST.swimEnterDepth)) {
+              // Blocked by a drop into deep water while already waist-deep
+              // (stepping off the pool bench): slip into a swim instead of
+              // freezing at the edge.
               this.enterSwim(ci.body);
               break;
+            }
+            if (!ci && inPool(p.x, p.z, 0.12) && p.feetY < CLUB_POOL.deckY - 0.05 && p.feetY >= CLUB_POOL.benchY - 0.2) {
+              // Standing on the submerged bench facing the deck: haul up
+              // onto the apron (bench-to-deck rise is far above a step).
+              const sup = this.built.world.supportAt(tx, tz, CLUB_POOL.deckY + 0.35);
+              if (sup !== null && sup > p.feetY) {
+                p.x = tx; p.z = tz; p.feetY = sup; p.visualY = sup;
+                continue;
+              }
             }
             blockedX = true;
             blockedZ = true;

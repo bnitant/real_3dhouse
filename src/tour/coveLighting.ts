@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Ctx } from "./context";
-import { F1, F2, GY, WALL_H, hx, hz } from "./core";
+import { F1, F2, GY, LOUNGE, WALL_H, hx, hz } from "./core";
 import type { DayMode } from "./world";
 
 /**
@@ -232,19 +232,41 @@ export function buildCoveLighting(ctx: Ctx) {
     }
   }
 
-  // Terrace pergola cove: a warm line under the sky-lounge beams.
-  const terraceCove = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.045), stripMaterial);
-  terraceCove.rotation.x = -Math.PI / 2;
-  terraceCove.position.set(3.2, F2 + 2.62, -5.1);
-  terraceCove.name = "terrace-concealed-cove";
-  terraceCove.userData.noMerge = false;
-  root.add(terraceCove);
-  const terraceGlow = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.2), ceilingGlowMaterial);
+  // Terrace sky-lounge pergola cove. The pergola (luxury.ts) spans
+  // x 2.82..5.62, z -2.35..0.95 with posts 2.52 m on F2+0.02, so its beam
+  // undersides sit at F2+2.51 and the linen shade at ~F2+2.71. Strips tuck
+  // just under the beams (middle cross beam + both side beams) and a soft
+  // bounce glow hangs just under the shade, with one centred warm point
+  // light so the lounge ambient pools under the pergola instead of washing
+  // the whole terrace flat. (This used to float at z=-5.1/-4.5, ~4 m north
+  // of the pergola in open air — visibly out of place.)
+  const pergCx = 4.22, pergCz = -0.7, beamUnderY = F2 + 2.49;
+  const terraceStrip = (w: number, d: number, x: number, z: number, name: string) => {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, d), stripMaterial);
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.set(x, beamUnderY, z);
+    strip.name = name;
+    strip.userData.noMerge = false;
+    root.add(strip);
+  };
+  // Middle cross beam (over the pendant line / fire bowl):
+  terraceStrip(2.5, 0.04, pergCx, LOUNGE.fire.z, "terrace-concealed-cove");
+  // Both side beams:
+  terraceStrip(0.04, 3.0, 2.82, pergCz, "terrace-concealed-cove");
+  terraceStrip(0.04, 3.0, 5.62, pergCz, "terrace-concealed-cove");
+  const terraceGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 3.3), ceilingGlowMaterial);
   terraceGlow.rotation.set(-Math.PI / 2, 0, 0);
-  terraceGlow.position.set(3.2, F2 + 2.6, -4.5);
-  terraceGlow.name = "terrace-cove-soft-glow";
+  terraceGlow.position.set(pergCx, F2 + 2.44, pergCz);
+  terraceGlow.name = "terrace-pergola-soft-glow";
   terraceGlow.userData.noMerge = false;
+  terraceGlow.renderOrder = 3;
   root.add(terraceGlow);
+  const terraceLight = new THREE.PointLight(0xffd2a0, 5.0, 7.0, 1.8);
+  terraceLight.position.set(pergCx, F2 + 2.05, pergCz);
+  terraceLight.name = "cove-wash-light-terrace-sky-lounge";
+  terraceLight.castShadow = false;
+  root.add(terraceLight);
+  lights.push({ light: terraceLight, base: 5.0 });
 
   const levels: Record<DayMode, { ambient: number; hemi: number; strip: number; glow: number; wash: number; lamp: number }> = {
     day: { ambient: 0.035, hemi: 0.06, strip: 0.5, glow: 0.16, wash: 0.09, lamp: 0.72 },

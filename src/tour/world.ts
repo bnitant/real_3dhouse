@@ -8,6 +8,8 @@ import { buildFirstFloor } from "./roomsUpper";
 import { buildSite, type PoolController } from "./site";
 import { buildLuxury } from "./luxury";
 import { buildNightSky, type NightSky } from "./nightSky";
+import { buildSkyBirds } from "./skyBirds";
+import { buildSkyClouds } from "./skyClouds";
 import { buildWeather, type Weather } from "./weather";
 import { buildGardenBirds } from "./birds";
 import { buildStreetLife } from "./life";
@@ -279,6 +281,8 @@ export function buildWorld(
 
   const sky = buildNightSky(ctx, new THREE.Vector3(...PRESETS.night.keyPos));
   const weather = buildWeather(ctx, renderer);
+  buildSkyBirds(ctx);
+  buildSkyClouds(ctx);
   // Protect dynamic weather & night-sky meshes from static scene batching.
   for (const child of ctx.root.children) child.userData.noMerge = true;
   const base = mkDome(skies[mode], 320, -20);

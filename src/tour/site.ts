@@ -25,7 +25,7 @@ import { ROAD0, WALK_S1 } from "./streetCoords";
 import { buildFractalTree } from "./fractalTree";
 import { foliageMaps, proceduralHeight } from "./proceduralTextures";
 import { poissonDisk2D } from "./pilotMath";
-import { addPlanarMirror, applySubsurface, applyTextureSplatting, createFlowWaterMaterial } from "./realism";
+import { addPlanarMirror, applySubsurface, applyTextureSplatting, createCleanWaterMaterial } from "./realism";
 import { addRealisticBush } from "./bushSystem";
 import { buildParkMountainAndWaterfall } from "./parkWaterfall";
 import { CLUB_POOL } from "./poolLayout";
@@ -697,7 +697,7 @@ function buildGarden(ctx: Ctx) {
   basin.add(rim);
   const basinWater = new THREE.Mesh(
     new THREE.CircleGeometry(0.63, 32),
-    createFlowWaterMaterial({ deep: 0x0b3c4a, shallow: 0x3a94a0, speed: 0.95, scale: 2.2, opacity: 0.9, circularFade: true }),
+    createCleanWaterMaterial({ deep: 0x0b3c4a, shallow: 0x3f9db0, speed: 0.55, scale: 2.2, opacity: 0.88, circularFade: true }),
   );
   basinWater.rotation.x = -Math.PI / 2;
   basinWater.position.y = 0.422;
@@ -1144,7 +1144,7 @@ function buildTerrace(ctx: Ctx) {
     ctx.root,
     2.2,
     0.9,
-    createFlowWaterMaterial({ deep: 0x0d3642, shallow: 0x307a84, speed: 0.85, scale: 2.8, opacity: 0.58 }),
+    createCleanWaterMaterial({ deep: 0x0d3642, shallow: 0x3f96a4, speed: 0.6, scale: 1.5, opacity: 0.6 }),
     wx,
     y + 0.515,
     wz,
@@ -1343,7 +1343,7 @@ function parkAndClub(ctx: Ctx) {
   cyl(ctx.root, 2.35, 2.45, 0.42, M.stone, fx, 0.21, fz, { seg: 44 });
   const parkWater = new THREE.Mesh(
     new THREE.CircleGeometry(2.15, 36),
-    createFlowWaterMaterial({ deep: 0x0e4452, shallow: 0x3c919e, speed: 1.1, scale: 3.4, opacity: 0.88, circularFade: true }),
+    createCleanWaterMaterial({ deep: 0x0e4452, shallow: 0x3c919e, speed: 0.85, scale: 2.8, opacity: 0.88, circularFade: true }),
   );
   parkWater.rotation.x = -Math.PI / 2;
   parkWater.position.set(fx, 0.41, fz);
@@ -1455,9 +1455,27 @@ function parkAndClub(ctx: Ctx) {
   wallBox(poolW + 0.12, 0.08, (pX0 + pX1) / 2, pZ1 - 0.02);
   wallBox(0.08, poolD, pX0 + 0.02, (pZ0 + pZ1) / 2);
   wallBox(0.08, poolD, pX1 - 0.02, (pZ0 + pZ1) / 2);
+  const poolTimeU = { value: 0 };
+  const poolFloorMat = new THREE.MeshStandardMaterial({ map: poolFloorTexture(), roughness: 0.38, envMapIntensity: 0.45 });
+  // Animated caustic shimmer dancing on the tiled floor, like sunlight
+  // refracted through real pool water.
+  poolFloorMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uPoolTime = poolTimeU;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vPoolW;")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPoolW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uPoolTime; varying vec3 vPoolW;")
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        {
+          float ca = pow(abs(sin(vPoolW.x * 2.6 + uPoolTime * 0.9 + sin(vPoolW.z * 2.2 - uPoolTime * 0.7) * 1.3) * sin(vPoolW.z * 3.1 - uPoolTime * 0.8 + sin(vPoolW.x * 1.9 + uPoolTime * 0.5) * 1.1)), 3.0);
+          totalEmissiveRadiance += vec3(0.3, 0.5, 0.55) * ca * 0.32;
+        }`);
+  };
+  poolFloorMat.customProgramCacheKey = () => "club-pool-floor-caustics";
   const poolFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(poolW + 0.16, poolD + 0.16),
-    new THREE.MeshStandardMaterial({ map: poolFloorTexture(), roughness: 0.38, envMapIntensity: 0.45 }),
+    poolFloorMat,
   );
   poolFloor.rotation.x = -Math.PI / 2;
   poolFloor.position.set((pX0 + pX1) / 2, P.floorY, (pZ0 + pZ1) / 2);
@@ -1465,12 +1483,13 @@ function parkAndClub(ctx: Ctx) {
   poolFloor.name = "clubhouse-pool-floor";
   ctx.root.add(poolFloor);
   ctx.world.floor(pX0, pX1, pZ0, pZ1, P.floorY, "outer");
-  // Entry steps at the west end (walkable down into chest-deep water).
-  const stepTops = [P.deckY - 0.42, P.deckY - 0.84, P.deckY - 1.26];
-  const stepEdges = [pX0, pX0 + 0.57, pX0 + 1.18, P.stepsX];
-  for (let i = 0; i < 3; i++) {
-    const top = stepTops[i];
-    const sx0 = stepEdges[i], sx1 = stepEdges[i + 1];
+  // Entry steps at the west end: six treads, each rising ~0.29 m (under
+  // the walker's step-up limit) so they are walkable in and back out.
+  const stepCount = 6;
+  const treadW = (P.stepsX - pX0) / stepCount;
+  for (let i = 1; i < stepCount; i++) {
+    const top = P.deckY - (P.deckY - P.floorY) * (i / stepCount);
+    const sx0 = pX0 + (i - 1) * treadW, sx1 = sx0 + treadW;
     const h = top - P.floorY;
     box(ctx.root, sx1 - sx0 + 0.04, h, poolD - 0.04, wallMat, (sx0 + sx1) / 2, P.floorY + h / 2, (pZ0 + pZ1) / 2, { cast: false });
     ctx.world.floor(sx0, sx1, pZ0, pZ1, top, "outer");
@@ -1493,7 +1512,7 @@ function parkAndClub(ctx: Ctx) {
       rung.rotation.x = Math.PI / 2;
     }
   }
-  const poolWater = createFlowWaterMaterial({ deep: 0x0a5b75, shallow: 0x42b8cc, speed: 0.95, scale: 5.5, opacity: 0.92 });
+  const poolWater = createCleanWaterMaterial({ deep: 0x0a6d8a, shallow: 0x86dcea, speed: 0.7, scale: 1.6, opacity: 0.55 });
   const water = plane(ctx, poolWater, pX0, pX1, pZ0, pZ1, P.waterY);
   water.name = "clubhouse-pool-flow-water";
   water.receiveShadow = true;
@@ -1522,6 +1541,7 @@ function parkAndClub(ctx: Ctx) {
   ctx.anim.push({
     update(t) {
       poolClock = t;
+      poolTimeU.value = t;
       for (const r of ringPool) {
         const age = t - r.born;
         if (age < 0 || age > 1.3) { r.mesh.visible = false; continue; }

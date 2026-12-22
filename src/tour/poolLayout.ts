@@ -35,12 +35,13 @@ export function inPool(x: number, z: number, margin = 0) {
 export function poolFloorAt(x: number, z: number): number {
   const { x0, z0, stepsX, deckY, floorY, benchY } = CLUB_POOL;
   if (x < stepsX) {
-    // Three entry steps descending eastward from the deck.
+    // Six entry treads descending eastward from the deck. Rise per tread
+    // (1.72 m / 6 ≈ 0.29 m) stays under STEP_UP so the steps are walkable
+    // both down (wading in) and back up (climbing out).
     const t = (x - x0) / Math.max(0.1, stepsX - x0);
-    if (t < 0.3) return deckY - 0.42;
-    if (t < 0.62) return deckY - 0.84;
-    if (t < 0.92) return deckY - 1.26;
-    return floorY;
+    const i = Math.min(6, Math.floor(t * 6) + 1);
+    if (i >= 6) return floorY;
+    return deckY - (deckY - floorY) * (i / 6);
   }
   // Submerged bench along the north wall.
   if (z < z0 + 0.62) return benchY;
